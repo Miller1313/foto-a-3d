@@ -39,7 +39,8 @@ input[type=range]{width:100%;height:44px;accent-color:var(--clay);margin:0}input
 <div id="stage"><canvas id="gl" aria-label="Modelo 3D. Arrastra para girarlo"></canvas><h1>Foto a 3D</h1><div id="info"></div>
 <div id="cams" class="row"><button data-a="0">Frente</button><button data-a="1.5708">Lado</button><button data-a="3.1416">Espalda</button><button id="wire" aria-pressed="false">Ver triángulos</button></div><div id="msg" role="status">Preparando el ejemplo…</div></div>
 <div id="ctl" class="pad"><div class="in">
-<div class="row" id="kinds"></div>
+<div class="row" id="kinds"></div><p class="dim" id="hint"></p>
+<label class="row" style="flex-wrap:nowrap;font-weight:600"><input type="checkbox" id="ia" checked> Forma real con IA</label>
 <div class="f"><span><label for="tri">Cantidad de triángulos</label><output id="triO"></output></span><input type="range" id="tri" min="0" max="100" value="56"></div>
 <div class="row" id="look"><button data-l="tex" aria-pressed="true">Con textura</button><button data-l="flat" aria-pressed="false">Low poly de colores</button></div>
 <div class="f"><span><label for="alto">Altura en el juego (metros)</label></span><input type="number" id="alto" min="0.01" step="0.1" value="1.2" inputmode="decimal"></div>
@@ -79,7 +80,7 @@ input[type=range]{width:100%;height:44px;accent-color:var(--clay);margin:0}input
 <label class="row" style="flex-wrap:nowrap"><input type="checkbox" id="limb" checked> Brazos y piernas delgados de lado</label>
 <label class="row" style="flex-wrap:nowrap"><input type="checkbox" id="hole"> Abrir huecos entre patas cuando el fondo no es verde ni rosado</label>
 </div>
-<p class="dim">Todo se procesa en tu teléfono. Las fotos no se envían a ningún sitio. Los huecos que ninguna vista muestra, como el interior de una taza, quedan rellenos.</p></div></section>
+<p class="dim">Todo se procesa en tu teléfono, también la IA, que se descarga una sola vez (unos 50 MB). Las fotos no se envían a ningún sitio. Los huecos que ninguna vista muestra, como el interior de una taza, quedan rellenos.</p></div></section>
 </main>
 
 <script>
@@ -123,8 +124,12 @@ function split(m,w,h){
     for(const[x0,x1]of cuts(c,Math.max(2,w*.006))){let a=h,b=-1,s=0;for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if(m[y*w+x]){s++;if(y<a)a=y;if(y>b)b=y}if(s)boxes.push({x:x0,y:a,w:x1-x0,h:b-a+1,s})}}
   const big=Math.max(...boxes.map(b=>b.h));return boxes.filter(b=>b.h>big*.35);
 }
+// Quita el reflejo del fondo de color (verde o magenta) sobre la figura
+function despill(cv){const w=cv.width,h=cv.height,x=ctxOf(cv),im=x.getImageData(0,0,w,h),d=im.data;let g=0,m=0,n=0;for(const y of[0,h-1])for(let i=0;i<w;i+=2){const p=(y*w+i)*4;n++;if(d[p+1]-Math.max(d[p],d[p+2])>70)g++;if(Math.min(d[p],d[p+2])-d[p+1]>70)m++}
+  if(g<n*.5&&m<n*.5)return cv;for(let p=0;p<d.length;p+=4)if(g>m){const k=Math.max(d[p],d[p+2]);if(d[p+1]>k)d[p+1]=k}else{const k=Math.min(d[p],d[p+2])-d[p+1];if(k>0){d[p]-=k;d[p+2]-=k}}
+  const o=mkCanvas(w,h);ctxOf(o).putImageData(im,0,0);return o}
 // Vista normalizada: color y máscara S×S estirados al rectángulo de la figura
-function mkView(cv,m,b,S){
+function mkView(cv,m,b,S){cv=cv.clean||(cv.clean=despill(cv));
   const w=cv.width,mc=mkCanvas(w,cv.height),x=ctxOf(mc),im=x.createImageData(w,cv.height);
   for(let i=0;i<m.length;i++){im.data[i*4]=im.data[i*4+1]=im.data[i*4+2]=255;im.data[i*4+3]=m[i]?255:0}x.putImageData(im,0,0);
   const tile=(src)=>{const c=mkCanvas(S,S),q=ctxOf(c);q.imageSmoothingQuality='high';q.drawImage(src,b.x,b.y,b.w,b.h,0,0,S,S);return q.getImageData(0,0,S,S).data};
@@ -142,7 +147,7 @@ function fill(a,S){
   fill(b,H);for(let y=0;y<S;y++)for(let x=0;x<S;x++){const i=(y*S+x)*4;if(!a[i+3]){const j=((y>>1)*H+(x>>1))*4;a[i]=b[j];a[i+1]=b[j+1];a[i+2]=b[j+2];a[i+3]=b[j+3]}}
   return a;
 }
-function mirror(v){const S=v.S,mask=new Uint8Array(S*S),rgba=new Float32Array(S*S*4);for(let y=0;y<S;y++)for(let x=0;x<S;x++){const i=y*S+x,j=y*S+S-1-x;mask[i]=v.mask[j];for(let k=0;k<4;k++)rgba[i*4+k]=v.rgba[j*4+k]}return{S,mask,rgba,asp:v.asp}}
+function mirror(v){const S=v.S,mask=new Uint8Array(S*S),rgba=new Float32Array(S*S*4);for(let y=0;y<S;y++)for(let x=0;x<S;x++){const i=y*S+x,j=y*S+S-1-x;mask[i]=v.mask[j];for(let k=0;k<4;k++)rgba[i*4+k]=v.rgba[j*4+k]}let dep=null;if(v.dep){dep=new Float32Array(DS*DS);for(let y=0;y<DS;y++)for(let x=0;x<DS;x++)dep[y*DS+x]=v.dep[y*DS+DS-1-x]}return{S,mask,rgba,asp:v.asp,dep}}
 // Espalda inventada: colores del borde de la vista de frente, sin repetir la cara
 function fakeBack(v){const S=v.S,o=mirror(v),A=new Float32Array(S*S*4);
   for(let y=0;y<S;y++)for(const[a,b]of runs(o,y+.5,S,S,2)){const x0=Math.round(a),x1=Math.round(b)-1,k=Math.max(1,(x1-x0)*.08|0),p=(y*S+Math.min(S-1,x0+k))*4,q=(y*S+Math.max(0,x1-k))*4;
@@ -186,6 +191,41 @@ function shape(V,o){ // V:{F,L,T}  L mira a la izquierda
   for(let k=0;k<o.blur;k++)for(const st of[1,nx,nx*ny]){const g=f.slice();for(let i=st;i<f.length-st;i++)f[i]=g[i]*.5+(g[i-st]+g[i+st])*.25}
   for(let z=0;z<nz;z++)for(let y=0;y<ny;y++)for(let x=0;x<nx;x++)if(!x||!y||!z||x==nx-1||y==ny-1||z==nz-1)f[id(x,y,z)]=-1;
   return{f,nx,ny,nz,P,w,h,d,s,hh:Math.ceil(h)}
+}
+// ── Forma con IA: contornos + profundidad de cada foto ──
+const DS=256; // tamaño del mapa de profundidad por vista
+function lsq(A,n){const M=Array.from({length:n},()=>new Float64Array(n+1));for(const[c,v,w]of A)for(let i=0;i<n;i++)if(c[i]){for(let j=0;j<n;j++)M[i][j]+=c[i]*c[j]*w;M[i][n]+=c[i]*v*w}
+  for(let i=0;i<n;i++)M[i][i]+=1e-6;for(let i=0;i<n;i++){let p=i;for(let k=i+1;k<n;k++)if(Math.abs(M[k][i])>Math.abs(M[p][i]))p=k;[M[i],M[p]]=[M[p],M[i]];for(let k=0;k<n;k++)if(k!=i){const q=M[k][i]/M[i][i];for(let j=i;j<=n;j++)M[k][j]-=q*M[i][j]}}return M.map((r,i)=>r[n]/r[i])}
+function shapeDepth(V,o){
+  const F=V.F,L=V.L,W=F.asp,D=L.asp,s=o.res/Math.max(W,1,D),P=3,w=W*s,h=s,d=D*s,nw=Math.ceil(w),hh=Math.ceil(h),nd=Math.ceil(d),nx=nw+P*2,ny=hh+P*2,nz=nd+P*2;
+  const Lz=mirror(L),Rz=V.R,Bx=V.B&&V.B.dep?mirror(V.B):null; // x y z crecientes hacia la derecha en todas
+  const samp=(v,len,n)=>{const on=new Uint8Array(n*hh),q=new Float32Array(n*hh);for(let y=0;y<hh;y++)for(let x=0;x<n;x++){const a=Math.min(.9999,(x+.5)/len),b=Math.min(.9999,(y+.5)/h);on[y*n+x]=v.mask[(b*v.S|0)*v.S+(a*v.S|0)]>127?1:0;
+      if(v.dep){const X=clamp(a*DS-.5,0,DS-1.001),Y=clamp(b*DS-.5,0,DS-1.001),i=X|0,j=Y|0,f=X-i,g=Y-j,t=v.dep;q[y*n+x]=(t[j*DS+i]*(1-f)+t[j*DS+i+1]*f)*(1-g)+(t[(j+1)*DS+i]*(1-f)+t[(j+1)*DS+i+1]*f)*g}}return{on,q,n}};
+  const solid=(on,n)=>{const a=dist(on,n,hh),b=dist(on.map(v=>v?0:1),n,hh),f=new Float32Array(n*hh);for(let i=0;i<f.length;i++)f[i]=on[i]?a[i]-.5:.5-b[i];return{a,f,R:localR(a,n,hh)}};
+  const ends=(g)=>{const lo=new Float32Array(hh).fill(-1),hi=new Float32Array(hh).fill(-1);for(let y=0;y<hh;y++)for(let x=0;x<g.n;x++)if(g.on[y*g.n+x]){if(lo[y]<0)lo[y]=x;hi[y]=x+1}return{lo,hi}};
+  // Coloca dos vistas opuestas (A mira desde +, B desde −) usando el contorno de la vista perpendicular
+  const pair=(A,B,sil,e,full)=>{const n=A.n,eq=[],rowMax=g=>{const m=new Float32Array(hh).fill(NaN);for(let y=0;y<hh;y++){const a=[];for(let x=0;x<n;x++)if(sil.a[y*n+x]>1.2)a.push(g.q[y*n+x]);if(a.length){a.sort((p,q)=>q-p);m[y]=a[a.length*.03|0]}}return m},ma=rowMax(A),mb=B&&rowMax(B);
+    for(let y=0;y<hh;y++)if(e.hi[y]>0){const t=y/hh;if(ma[y]==ma[y])eq.push([[ma[y],1,t,0,0,0],e.hi[y],1]);if(B&&mb[y]==mb[y])eq.push([[0,0,0,-mb[y],1,t],e.lo[y],1])}
+    if(B)for(let y=0;y<hh;y++)for(let x=0;x<n;x++){const i=y*n+x,a=sil.a[i];if(a>1.5&&a<=2.6){const t=y/hh;eq.push([[A.q[i],1,t,B.q[i],-1,-t],1.1*Math.sqrt(Math.max(1,2*sil.R[i]*a-a*a)),.25])}}
+    let k=lsq(eq,6);const rng=g=>{const a=[];for(let i=0;i<g.q.length;i+=3)if(sil.a[i]>2)a.push(g.q[i]);a.sort((p,q)=>p-q);return Math.max(.02,a[a.length*.95|0]-a[a.length*.05|0])};
+    const lim=(v,g)=>{const r=full/rng(g);return clamp(v,r*.2,r*.85)};k[0]=lim(B?k[0]:0,A);if(!B)k[0]=full*.45/rng(A);if(B)k[3]=lim(k[3],B);
+    const place=(g,m,sc,sg,edge)=>{let r=[];for(let y=0;y<hh;y++)r.push(e.hi[y]>0&&m[y]==m[y]?edge[y]-sg*sc*m[y]:NaN);
+      const K=Math.max(2,hh*.05|0);let med=r.map((_,y)=>{const a=[];for(let j=-K;j<=K;j++){const v=r[clamp(y+j,0,hh-1)];if(v==v)a.push(v)}a.sort((p,q)=>p-q);return a.length?a[a.length>>1]:NaN});let last=med.find(v=>v==v);med=med.map(v=>v==v?last=v:last);
+      const off=med.map((_,y)=>{let a=0,b=0;for(let j=-K;j<=K;j++){const c=1-Math.abs(j)/(K+1);a+=med[clamp(y+j,0,hh-1)]*c;b+=c}return a/b});
+      const z=new Float32Array(n*hh);for(let y=0;y<hh;y++)for(let x=0;x<n;x++)z[y*n+x]=off[y]+sg*sc*g.q[y*n+x];return z};
+    const za=place(A,ma,k[0],1,e.hi),zb=B?place(B,mb,k[3],-1,e.lo):null;
+    // bordes redondeados y grosor mínimo de brazos y piernas
+    for(let i=0;i<za.length;i++){const a=sil.a[i];if(a<=0)continue;const R=sil.R[i]||a,y=i/n|0,u=1-Math.min(1,a/Math.min(R,full*.22)),dr=o.round*Math.min(R,full*.22)*(1-Math.sqrt(1-u*u));za[i]-=dr;if(zb){zb[i]+=dr;const th=Math.min(1.2*Math.sqrt(Math.max(1,2*R*a-a*a)),(e.hi[y]-e.lo[y])*.95),c=th-(za[i]-zb[i]);if(c>0){za[i]+=c/2;zb[i]-=c/2}}}
+    return{za,zb,k}};
+  const fr=samp(F,w,nw),bk=Bx?samp(Bx,w,nw):null,lf=samp(Lz,d,nd),rt=Rz&&Rz.dep?samp(Rz,d,nd):null,sF=solid(fr.on,nw),sL=solid(lf.on,nd);
+  const z=pair(fr,bk,sF,ends(lf),d),x=pair(lf,rt,sL,ends(fr),w);
+  const slope=(a,n)=>{const g=new Float32Array(a.length);for(let y=0;y<hh;y++)for(let i=0;i<n;i++){const q=y*n+i,u=(a[y*n+Math.min(n-1,i+1)]-a[y*n+Math.max(0,i-1)])/2,v=(a[Math.min(hh-1,y+1)*n+i]-a[Math.max(0,y-1)*n+i])/2;g[q]=1/Math.sqrt(1+Math.min(16,u*u+v*v))}return g};
+  const gs=[z.za&&slope(z.za,nw),z.zb&&slope(z.zb,nw),x.za&&slope(x.za,nd),x.zb&&slope(x.zb,nd)];
+  let f=new Float32Array(nx*ny*nz).fill(-2);
+  for(let k=0;k<nd+2;k++)for(let y=0;y<hh;y++)for(let i=0;i<nw+2;i++){const X=i-1,Z=k-1;if(X<0||Z<0||X>=nw||Z>=nd)continue;const a=y*nw+X,b=y*nd+Z;let v=Math.min(sF.f[a],sL.f[b],2);if(v>-2){v=Math.min(v,(z.za[a]-Z-.5)*gs[0][a],(x.za[b]-X-.5)*gs[2][b]);if(z.zb)v=Math.min(v,(Z+.5-z.zb[a])*gs[1][a]);if(x.zb)v=Math.min(v,(X+.5-x.zb[b])*gs[3][b])}
+    f[X+P+nx*(P+hh-1-y+ny*(Z+P))]=Math.max(-2,v)}
+  for(let k=0;k<o.blur;k++)for(const st of[1,nx,nx*ny]){const g=f.slice();for(let i=st;i<f.length-st;i++)f[i]=g[i]*.5+(g[i-st]+g[i+st])*.25}
+  return{f,nx,ny,nz,P,w,h,d,s,hh,k:[z.k,x.k]}
 }
 function surface(g){ // surface nets
   const{f,nx,ny,nz}=g,ix=new Int32Array(f.length).fill(-1),V=[],T=[],st=[1,nx,nx*ny],C=[];
@@ -320,10 +360,31 @@ if(m.y>.5){vec3 d=fwidth(B),e=smoothstep(vec3(0.),d*1.3,B);a=mix(vec3(.1,.03,.02
 })();
 </script>
 <script>
+// ───────── IA DE PROFUNDIDAD (corre en el teléfono) ─────────
+const IA=(()=>{let ses=null,bad=false;
+  async function open(say){if(ses)return ses;
+    if(!window.ort){await new Promise((r,j)=>{const s=document.createElement('script');s.src='ia/ort.wasm.min.js';s.onload=r;s.onerror=()=>j(Error('sin motor'));document.head.append(s)})}
+    ort.env.wasm.wasmPaths=new URL('ia/',location.href).href;ort.env.wasm.numThreads=self.crossOriginIsolated?Math.min(4,navigator.hardwareConcurrency||2):1;ort.env.wasm.proxy=true;ort.env.logLevel='error';
+    const q=await fetch('ia/profundidad.onnx');if(!q.ok)throw Error('sin modelo');const T=35313034,u=new Uint8Array(T+1e6),rd=q.body.getReader();let n=0;for(;;){const{done,value}=await rd.read();if(done)break;u.set(value,n);n+=value.length;say(`Descargando la IA, solo la primera vez: ${Math.min(100,n/T*100|0)} %`)}
+    say('Encendiendo la IA…');return ses=await ort.InferenceSession.create(u.slice(0,n),{executionProviders:['wasm']})}
+  // Pone una o dos figuras por pasada y devuelve su mapa de profundidad
+  async function run(list,say){const N=518,s=await open(say),groups=[];for(const v of list){const g=groups[groups.length-1];if(g&&g.length<2&&g[0].box.w/g[0].box.h+v.box.w/v.box.h<.95)g.push(v);else groups.push([v])}
+    let gi=0;for(const g of groups){say(`Calculando profundidad: ${++gi} de ${groups.length}`);const c=mkCanvas(N,N),x=ctxOf(c);x.imageSmoothingQuality='high';x.fillStyle='#808080';x.fillRect(0,0,N,N);
+      const cw=N/g.length,pos=g.map((v,i)=>{const b=v.box,z=Math.min(N*.9/b.h,cw*.92/b.w),W=b.w*z,H=b.h*z,X=cw*i+(cw-W)/2,Y=(N-H)/2,t=mkCanvas(b.w,b.h),q=ctxOf(t),cl=v.cv.clean||(v.cv.clean=despill(v.cv));q.drawImage(cl,-b.x,-b.y);const im=q.getImageData(0,0,b.w,b.h);for(let y=0;y<b.h;y++)for(let k=0;k<b.w;k++)if(!v.m[(y+b.y)*v.cv.width+k+b.x])im.data[(y*b.w+k)*4+3]=0;q.putImageData(im,0,0);x.drawImage(t,X,Y,W,H);return{X,Y,W,H}});
+      const d=x.getImageData(0,0,N,N).data,a=new Float32Array(3*N*N),M=[.485,.456,.406],S=[.229,.224,.225];for(let i=0;i<N*N;i++)for(let k=0;k<3;k++)a[k*N*N+i]=(d[i*4+k]/255-M[k])/S[k];
+      const o=await s.run({[s.inputNames[0]]:new ort.Tensor('float32',a,[1,3,N,N])}),D=o[s.outputNames[0]].data;
+      g.forEach((v,i)=>{const p=pos[i],R=new Float32Array(DS*DS*4),b=v.box,ok=(u,w)=>{const X=b.x+(u*b.w|0),Y=b.y+(w*b.h|0);return u>=0&&w>=0&&u<1&&w<1&&v.m[Y*v.cv.width+X]};const ex=3/p.W,ey=3/p.H;
+        for(let y=0;y<DS;y++)for(let k=0;k<DS;k++){const u=(k+.5)/DS,w=(y+.5)/DS;if(!(ok(u,w)&&ok(u-ex,w)&&ok(u+ex,w)&&ok(u,w-ey)&&ok(u,w+ey)))continue;const X=clamp(p.X+u*p.W-.5,0,N-2),Y=clamp(p.Y+w*p.H-.5,0,N-2),i0=X|0,j=Y|0,f=X-i0,h=Y-j,q=(y*DS+k)*4;R[q]=(D[j*N+i0]*(1-f)+D[j*N+i0+1]*f)*(1-h)+(D[(j+1)*N+i0]*(1-f)+D[(j+1)*N+i0+1]*f)*h;R[q+3]=1}
+        fill(R,DS);v.dep=new Float32Array(DS*DS);for(let k=0;k<DS*DS;k++)v.dep[k]=R[k*4];v.depM=v.m})}}
+  return{async need(src,say){if(bad)return false;const l=['F','B','L','R'].filter(k=>src[k]&&!(src[k].dep&&src[k].depM==src[k].m)).map(k=>src[k]);try{if(l.length)await run(l,say);return true}catch(e){console.error(e);bad=true;return false}},get bad(){return bad}}
+})();
+if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol)&&!window.claude)navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{let t;try{t=sessionStorage.f3d;sessionStorage.f3d=1}catch(e){t=1}if(!self.crossOriginIsolated&&!t)location.reload()}).catch(()=>{});
+</script>
+<script>
 // ───────── INTERFAZ ─────────
 {
 const $=i=>document.getElementById(i),KEYS={F:'Frente',L:'Lado ← izquierda',B:'Espalda',R:'Lado → derecha',T:'Desde arriba'},ORDER=['F','L','B','R','T'];
-const KINDS={pers:{n:'Personaje',tri:56,pow:8,smo:4,limb:true,alto:1.7,pose:'De pie, con los brazos separados del cuerpo hacia abajo en forma de A y las piernas separadas.'},
+const KINDS={pers:{n:'Personaje',tri:72,pow:8,smo:4,limb:true,alto:1.7,pose:'De pie, con los brazos separados del cuerpo hacia abajo en forma de A y las piernas separadas.'},
  obj:{n:'Muñeco u objeto',tri:50,pow:12,smo:4,limb:false,alto:.5,pose:'Objeto completo, sin nada delante.'},
  mueb:{n:'Mesa o silla',tri:32,pow:100,smo:0,limb:false,alto:.9,pose:'Mueble vacío y completo. Las patas separadas y visibles.'},
  arma:{n:'Arma o herramienta',tri:44,pow:45,smo:1,limb:false,alto:.3,pose:'En posición horizontal. El frente es la punta vista directamente, y en las vistas de lado se ve completa.'}};
@@ -354,9 +415,10 @@ async function build(from){ // 0 vistas, 1 forma, 2 triángulos, 3 pintura
   const me=++job;labels();$('save').disabled=true;$('saveMsg').textContent='';
   if(!src.F&&!src.L&&!src.R){dense=null;view?.clear();$('info').textContent='';$('msg').textContent=Object.keys(src).length?'Falta una foto de frente o de lado':'Sube tus fotos para empezar';return}
   try{
-    if(from<1||!V){await wait('Recortando fotos…');if(me!=job)return;const S=+$('tex').value;V={};for(const k in src)V[k]=mkView(src[k].cv,src[k].m,src[k].box,S);if(!V.L&&V.R)V.L=mirror(V.R);if(!V.R&&V.L)V.R=mirror(V.L);
+    if(from<1||!V){await wait('Recortando fotos…');if(me!=job)return;const S=+$('tex').value;V={};for(const k in src)V[k]=mkView(src[k].cv,src[k].m,src[k].box,S);
+      V.ia=false;if(!sample&&$('ia').checked&&src.F&&(src.L||src.R)){const t=await IA.need(src,t=>{if(me==job)$('msg').textContent=t});if(me!=job){V=null;return}if(t){V.ia=true;for(const k in src)if(src[k].dep)V[k].dep=src[k].dep}}if(!V.L&&V.R)V.L=mirror(V.R);if(!V.R&&V.L)V.R=mirror(V.L);
       if(!V.F&&V.B){V.F=mirror(V.B)}dense=null}
-    if(from<2||!dense){dense=null;await wait('Dando forma…');if(me!=job)return;const g=shape(V,{res:+$('res').value,pow:powV(),thk:$('thk').value/100,limb:$('limb').checked,blur:$('smo').value>2?1:0});
+    if(from<2||!dense){dense=null;await wait('Dando forma…');if(me!=job)return;const o={res:+$('res').value,pow:powV(),thk:$('thk').value/100,limb:$('limb').checked,blur:$('smo').value>2?1:0,round:.55*(1-$('pow').value/100)};if(V.ia)o.res=Math.round(o.res*1.34);const g=V.ia?shapeDepth(V,o):shape(V,o);
       const d=surface(g);if(!d.t.length)throw 1;smooth(d,+$('smo').value);geo=g;dense=d}
     if(from<3||!build.low){await wait('Ajustando triángulos…');if(me!=job)return;build.low=reduce(dense,triN())}
     await wait('Pegando colores…');if(me!=job)return;
@@ -365,13 +427,13 @@ async function build(from){ // 0 vistas, 1 forma, 2 triángulos, 3 pintura
   }catch(e){console.error(e);dense=null;$('msg').textContent='No pude sacar la forma. Prueba otra foto o cambia «Quitar más fondo».'}
 }
 let tm;const later=(n,ms=250)=>{later.n=Math.min(later.n??9,n);clearTimeout(tm);labels();tm=setTimeout(()=>{const k=later.n;later.n=9;if(k<0){recut();drawSlots()}build(Math.max(0,k))},ms)};
-function setKind(k,go){kind=k;press('kinds','k',k);const p=KINDS[k];for(const i of['tri','pow','smo','alto'])$(i).value=p[i];$('limb').checked=p.limb;prompt();labels();if(go)later(1,0)}
+function setKind(k,go){kind=k;press('kinds','k',k);const p=KINDS[k];for(const i of['tri','pow','smo','alto'])$(i).value=p[i];$('limb').checked=p.limb;const w=$('ia').checked;$('ia').checked=k!='mueb';$('hint').textContent={pers:'Para personas, animales y robots.',obj:'Para cascos, premios, frutas y cosas redondas.',mueb:'Solo para muebles y cajas: hace todo cuadrado.',arma:'Para armas, herramientas y cosas alargadas.'}[k];if(w!=$('ia').checked)V=null;prompt();labels();if(go)later(1,0)}
 
 $('kinds').onclick=e=>{const k=e.target.dataset.k;if(k)setKind(k,true)};
 $('look').onclick=e=>{const l=e.target.dataset.l;if(l){look=l;press('look','l',l);later(3,0)}};
 $('bgs').onclick=e=>{const b=e.target.dataset.b;if(b){bg=b;press('bgs','b',b);prompt()}};
 $('what').oninput=prompt;
-$('tri').oninput=()=>later(2);for(const i of['pow','smo','thk','limb','res'])$(i).oninput=()=>later(1);$('tex').oninput=()=>later(0);$('alto').oninput=()=>later(3);for(const i of['tol','hole'])$(i).oninput=()=>later(-1,400);
+$('tri').oninput=()=>later(2);for(const i of['pow','smo','thk','limb','res'])$(i).oninput=()=>later(1);$('tex').oninput=$('ia').oninput=()=>later(0);$('alto').oninput=()=>later(3);for(const i of['tol','hole'])$(i).oninput=()=>later(-1,400);
 $('cams').onclick=e=>{const b=e.target;if(b.id=='wire'){const v=b.getAttribute('aria-pressed')!='true';b.setAttribute('aria-pressed',v);view?.wire(v)}else if(b.dataset.a)view?.look(+b.dataset.a)};
 $('sheet').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;await wait('Separando vistas…');try{const n=fromSheet(toCv(await load(f),2000));sample=false;drawSlots();build(0)}catch(x){$('msg').textContent='No encontré figuras. Usa una imagen con fondo liso.'}};
 $('slots').onchange=async e=>{const k=e.target.dataset.k;if(e.target.type=='file'){const f=e.target.files[0];if(!f)return;await wait('Leyendo foto…');try{const cv=toCv(await load(f),1100),m=cutout(cv,...opt()),b=bbox(m,cv.width);if(!b)throw 1;if(sample){src={};sample=false}src[k]={cv,m,box:b};drawSlots();build(0)}catch(x){$('msg').textContent='No pude leer esa foto. Prueba con otra de fondo liso.'}}
@@ -395,9 +457,9 @@ function cat(){const c=mkCanvas(1600,620),x=c.getContext('2d');x.fillStyle='#00f
   const side=(o,s)=>{x.save();x.translate(o,0);x.scale(s,1);x.lineCap='round';x.lineWidth=34;x.strokeStyle=K;x.beginPath();x.moveTo(60,500);x.quadraticCurveTo(170,520,158,400);x.stroke();E(0,520,46,72,K);E(-22,578,68,24,C);E(0,430,84,122,O);E(-62,455,26,80,C);E(-4,410,30,80,K,.1);E(-10,474,28,26,C);
     E(0,232,116,108,O);E(-104,286,34,28,C);E(-134,274,10,9,'#e0637a');E(-76,244,14,26,'#fff');E(-82,248,9,18,N);Pn(K,[-30,150],[4,64],[52,140]);helm(0,116);x.restore()};
   front(210,0);side(600,1);front(1000,1);side(1390,-1);return c}
-window.addEventListener('load',async()=>{setKind('pers');$('alto').value=1.2;fromSheet(cat());drawSlots();await build(0)});
+window.addEventListener('load',async()=>{setKind('pers');fromSheet(cat());drawSlots();await build(0)});
 drawSlots();prompt();labels();
-window.__t={toZip,fromSheet,build,setKind,get out(){return out},get src(){return src},set sample(v){sample=v},drawSlots,toGLB};
+window.__t={toZip,get V(){return V},get geo(){return geo},fromSheet,build,setKind,get out(){return out},get src(){return src},set sample(v){sample=v},drawSlots,toGLB};
 }
 </script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(e.id&&e.type!='file')was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>

@@ -11,4 +11,11 @@ Abrir: https://miller1313.github.io/foto-a-3d/
 3. Elige el tipo de modelo y la cantidad de triángulos.
 4. Descarga el `.glb`.
 
-Todo está en `index.html`: motor, visor e interfaz.
+
+
+## Archivos
+
+- `index.html`: motor, visor e interfaz.
+- `ia/profundidad.onnx`: modelo de profundidad Depth Anything V2 Small (licencia Apache 2.0), comprimido a 8 bits.
+- `ia/ort*`: ONNX Runtime Web 1.31.1 (licencia MIT), que ejecuta el modelo en el teléfono.
+- `sw.js`: guarda la IA en el teléfono y permite usar varios núcleos.
