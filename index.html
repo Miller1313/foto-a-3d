@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<title>Foto a 3D</title>
+<meta name="claude:search" content="Herramienta en español que convierte fotos de frente, lados y espalda en un modelo 3D. Se sube una lámina con varias vistas o fotos sueltas, se elige la cantidad de triángulos y se descarga un archivo GLB para juegos. Visor giratorio sobre fondo color arcilla. También: imagen a 3D, generador de modelos low poly, image to 3D.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1b1311);--ink:light-dark(#2a1510,#fbeee8);--soft:light-dark(#fbe3d8,#38231d);--line:light-dark(#dfb9a8,#6b463a);--clay:#c9492a;--dim:light-dark(#6f4a3e,#d9b5a7)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Baloo 2",system-ui,sans-serif;overflow-x:clip}
+h1,h2{line-height:1.08;margin:0;font-weight:700}h1{font-size:32px}h2{font-size:25px}p{margin:0;max-width:62ch}
+button,select,input[type=text],input[type=number],.btn{font:inherit;min-height:44px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 14px}
+button,.btn{cursor:pointer;font-weight:600;text-align:center}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.go{background:var(--clay);border-color:var(--clay);color:#fff}button:disabled{opacity:.5}
+:focus-visible{outline:3px solid #2d7ff0;outline-offset:2px}
+input[type=range]{width:100%;height:44px;accent-color:var(--clay);margin:0}input[type=checkbox]{width:24px;height:24px;accent-color:var(--clay);flex:none}
+.pad{padding:28px max(16px,4vw)}.in{max-width:1200px;margin:auto;display:grid;gap:18px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.dim{color:var(--dim);font-size:15px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@400;600;700&display=swap">
+</head><body>
+<style>
+#top{display:grid;background:var(--clay)}
+#stage{position:relative;height:min(62vh,560px);min-height:360px;color:#fff;overflow:hidden}
+#gl{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+#stage h1{position:absolute;left:max(16px,4vw);top:16px;pointer-events:none}
+#info{position:absolute;right:max(16px,4vw);top:16px;text-align:right;font-weight:700;font-size:22px;line-height:1.1;pointer-events:none}#info small{display:block;font-size:14px;font-weight:600}
+#cams{position:absolute;left:0;right:0;bottom:12px;justify-content:center}
+#cams button{background:#ffffff26;border-color:#ffffff80;color:#fff;padding:6px 12px}#cams button[aria-pressed=true]{background:#fff;color:#7c2914}
+#msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#2a1510;color:#fff;padding:10px 18px;border-radius:12px;font-weight:600;width:max-content;max-width:86%;text-align:center}#msg:empty{display:none}
+#ctl{background:var(--soft)}
+.f{display:grid;gap:2px}.f>span{display:flex;justify-content:space-between;font-weight:600;gap:8px}
+@media(min-width:900px){#top{grid-template-columns:3fr 2fr}#stage{height:640px}}
+</style>
+<main>
+<section id="top">
+<div id="stage"><canvas id="gl" aria-label="Modelo 3D. Arrastra para girarlo"></canvas><h1>Foto a 3D</h1><div id="info"></div>
+<div id="cams" class="row"><button data-a="0">Frente</button><button data-a="1.5708">Lado</button><button data-a="3.1416">Espalda</button><button id="wire" aria-pressed="false">Ver triángulos</button></div><div id="msg" role="status">Preparando el ejemplo…</div></div>
+<div id="ctl" class="pad"><div class="in">
+<div class="row" id="kinds"></div>
+<div class="f"><span><label for="tri">Cantidad de triángulos</label><output id="triO"></output></span><input type="range" id="tri" min="0" max="100" value="56"></div>
+<div class="row" id="look"><button data-l="tex" aria-pressed="true">Con textura</button><button data-l="flat" aria-pressed="false">Low poly de colores</button></div>
+<div class="f"><span><label for="alto">Altura en el juego (metros)</label></span><input type="number" id="alto" min="0.01" step="0.1" value="1.2" inputmode="decimal"></div>
+<button class="go" id="save" disabled>Descargar .glb</button><p id="saveMsg" class="dim" role="status"></p>
+</div></div></section>
+
+<style>
+#slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.slot{display:grid;gap:6px;align-content:start}
+.slot label{display:grid;place-items:center;height:170px;border-radius:14px;background:var(--soft);border:2px dashed var(--line);cursor:pointer;text-align:center;font-weight:600;overflow:hidden;padding:8px}
+.slot label:focus-within{outline:3px solid #2d7ff0}.slot canvas{max-width:100%;max-height:150px}.slot.on label{border-style:solid}
+.slot div{display:flex;gap:6px}.slot select{flex:1;padding:4px 8px}.slot button{padding:4px 12px}
+.hid{position:absolute;opacity:0;width:1px;height:1px}
+</style>
+<section class="pad"><div class="in"><h2>Sube tus fotos</h2>
+<p>Lo más fácil es una sola imagen con todas las vistas en fila: la herramienta las separa sola. También puedes poner cada foto en su lugar.</p>
+<div class="row"><label class="btn go" for="sheet">Subir imagen con varias vistas</label><input class="hid" type="file" id="sheet" accept="image/*"><button id="clear">Borrar todo</button></div>
+<div id="slots"></div>
+<p class="dim">Si una foto quedó en el lugar equivocado, cambia su nombre en la lista. En el lado que mira a la izquierda, la cara o la punta apunta hacia la izquierda de la foto. Si falta un lado, se usa el otro en espejo.</p>
+</div></section>
+
+<section class="pad" style="background:var(--soft)"><div class="in"><h2>Pídele las vistas a Gemini</h2>
+<p>Escribe qué quieres, copia el texto y pégalo en Gemini. Si tienes una foto, adjúntala junto al texto.</p>
+<input type="text" id="what" aria-label="Qué quieres crear" value="un gato con casco">
+<div class="row" id="bgs"><button data-b="g" aria-pressed="true">Fondo verde</button><button data-b="m" aria-pressed="false">Fondo rosado, para cosas verdes</button></div>
+<p id="prompt" style="background:var(--bg);padding:16px;border-radius:14px;max-width:none"></p>
+<button class="go" id="copy">Copiar texto</button></div></section>
+
+<section class="pad"><div class="in"><h2>Ajustes finos</h2>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px 28px">
+<div class="f"><span><label for="tol">Quitar más fondo</label><output id="tolO"></output></span><input type="range" id="tol" min="5" max="95" value="45"></div>
+<div class="f"><span><label for="pow">Forma: redonda a cuadrada</label><output id="powO"></output></span><input type="range" id="pow" min="0" max="100" value="10"></div>
+<div class="f"><span><label for="smo">Suavizado</label><output id="smoO"></output></span><input type="range" id="smo" min="0" max="12" value="4"></div>
+<div class="f"><span><label for="thk">Grosor si solo hay una vista</label><output id="thkO"></output></span><input type="range" id="thk" min="5" max="100" value="45"></div>
+<div class="f"><span><label for="res">Detalle de la forma</label></span><select id="res"><option value="64">Rápido</option><option value="96" selected>Normal</option><option value="136">Alto, tarda más</option></select></div>
+<div class="f"><span><label for="tex">Tamaño de la textura</label></span><select id="tex"><option value="256">Liviana</option><option value="512" selected>Normal</option><option value="1024">Alta</option></select></div>
+<label class="row" style="flex-wrap:nowrap"><input type="checkbox" id="limb" checked> Brazos y piernas delgados de lado</label>
+<label class="row" style="flex-wrap:nowrap"><input type="checkbox" id="hole"> Abrir huecos entre patas cuando el fondo no es verde ni rosado</label>
+</div>
+<p class="dim">Todo se procesa en tu teléfono. Las fotos no se envían a ningún sitio. Los huecos que ninguna vista muestra, como el interior de una taza, quedan rellenos.</p></div></section>
+</main>
+
+<script>
+// ───────── MOTOR: fotos → malla ─────────
+const clamp=(x,a,b)=>x<a?a:x>b?b:x;
+function mkCanvas(w,h){const c=document.createElement('canvas');c.width=Math.max(1,w|0);c.height=Math.max(1,h|0);return c}
+const ctxOf=c=>c.getContext('2d',{willReadFrequently:true});
+
+// Quita el fondo. Devuelve máscara 0/1.
+function cutout(cv,tol,holes){
+  const w=cv.width,h=cv.height,d=ctxOf(cv).getImageData(0,0,w,h).data,n=w*h,m=new Uint8Array(n);
+  let R=[],G=[],B=[],tr=0,bn=0;
+  const edge=i=>{bn++;if(d[i*4+3]<128)tr++;else{R.push(d[i*4]);G.push(d[i*4+1]);B.push(d[i*4+2])}};
+  for(let x=0;x<w;x++){edge(x);edge((h-1)*w+x)}for(let y=0;y<h;y++){edge(y*w);edge(y*w+w-1)}
+  if(tr>bn*.3){for(let i=0;i<n;i++)m[i]=d[i*4+3]>128?1:0}
+  else{
+    const med=a=>a.sort((p,q)=>p-q)[a.length>>1],r=med(R),g=med(G),b=med(B),mean=(r+g+b)/3;
+    const cr=r-mean,cg=g-mean,cb=b-mean,c2=cr*cr+cg*cg+cb*cb;
+    if(Math.max(r,g,b)-Math.min(r,g,b)>90){ // fondo de color vivo
+      const lim=.85-tol/100*.8;
+      for(let i=0;i<n;i++){const p=i*4,a=(d[p]+d[p+1]+d[p+2])/3,k=((d[p]-a)*cr+(d[p+1]-a)*cg+(d[p+2]-a)*cb)/c2;m[i]=k<lim&&d[p+3]>128?1:0}
+    }else{
+      const T=10+tol*1.0,near=(i,t)=>{const p=i*4;return Math.hypot(d[p]-r,d[p+1]-g,d[p+2]-b)<t};
+      m.fill(1);const st=[];const push=i=>{if(m[i]&&near(i,T)){m[i]=0;st.push(i)}};
+      for(let x=0;x<w;x++){push(x);push((h-1)*w+x)}for(let y=0;y<h;y++){push(y*w);push(y*w+w-1)}
+      const run=()=>{let c=0;while(st.length){const i=st.pop(),x=i%w;c++;if(x)push(i-1);if(x<w-1)push(i+1);if(i>=w)push(i-w);if(i<n-w)push(i+w)}return c};run();
+      if(holes)for(let i=0;i<n;i++)if(m[i]&&near(i,T*.5))push(i),run();
+    }
+  }
+  // borra manchas sueltas
+  const lab=new Int32Array(n),area=[0];let L=0;
+  for(let s=0;s<n;s++)if(m[s]&&!lab[s]){lab[s]=++L;let c=0;const st=[s];while(st.length){const i=st.pop(),x=i%w;c++;for(const j of[x?i-1:-1,x<w-1?i+1:-1,i-w,i+w])if(j>=0&&j<n&&m[j]&&!lab[j]){lab[j]=L;st.push(j)}}area.push(c)}
+  let mx=0;for(const a of area)if(a>mx)mx=a;for(let i=0;i<n;i++)if(m[i]&&area[lab[i]]<mx*.008)m[i]=0;
+  return m;
+}
+// Separa una lámina en figuras (filas y luego columnas)
+function split(m,w,h){
+  const cuts=(p,gap)=>{const o=[];let a=-1,z=0;for(let i=0;i<=p.length;i++){if(i<p.length&&p[i]){if(a<0)a=i;z=0}else if(a>=0&&(++z>=gap||i>=p.length)){o.push([a,i-z+1]);a=-1}}return o};
+  const boxes=[],rows=new Uint32Array(h);for(let y=0;y<h;y++)for(let x=0;x<w;x++)rows[y]+=m[y*w+x];
+  for(const[y0,y1]of cuts(rows,Math.max(3,h*.02))){const c=new Uint32Array(w);for(let y=y0;y<y1;y++)for(let x=0;x<w;x++)c[x]+=m[y*w+x];
+    for(const[x0,x1]of cuts(c,Math.max(2,w*.006))){let a=h,b=-1,s=0;for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if(m[y*w+x]){s++;if(y<a)a=y;if(y>b)b=y}if(s)boxes.push({x:x0,y:a,w:x1-x0,h:b-a+1,s})}}
+  const big=Math.max(...boxes.map(b=>b.h));return boxes.filter(b=>b.h>big*.35);
+}
+// Vista normalizada: color y máscara S×S estirados al rectángulo de la figura
+function mkView(cv,m,b,S){
+  const w=cv.width,mc=mkCanvas(w,cv.height),x=ctxOf(mc),im=x.createImageData(w,cv.height);
+  for(let i=0;i<m.length;i++){im.data[i*4]=im.data[i*4+1]=im.data[i*4+2]=255;im.data[i*4+3]=m[i]?255:0}x.putImageData(im,0,0);
+  const tile=(src)=>{const c=mkCanvas(S,S),q=ctxOf(c);q.imageSmoothingQuality='high';q.drawImage(src,b.x,b.y,b.w,b.h,0,0,S,S);return q.getImageData(0,0,S,S).data};
+  const col=tile(cv),ma=tile(mc),mask=new Uint8Array(S*S),rgba=new Float32Array(S*S*4);
+  for(let i=0;i<S*S;i++)mask[i]=ma[i*4+3];
+  const e=Math.max(1,S>>8);
+  for(let y=0;y<S;y++)for(let X=0;X<S;X++){const i=y*S+X;let ok=mask[i]>250;for(let k=1;ok&&k<=e+1;k++)ok=(X-k<0||mask[i-k]>250)&&(X+k>=S||mask[i+k]>250)&&(y-k<0||mask[i-k*S]>250)&&(y+k>=S||mask[i+k*S]>250);
+    if(ok){rgba[i*4]=col[i*4];rgba[i*4+1]=col[i*4+1];rgba[i*4+2]=col[i*4+2];rgba[i*4+3]=1}}
+  return{S,mask,rgba:fill(rgba,S),asp:b.w/b.h}
+}
+// Rellena los píxeles vacíos con el color más cercano (pirámide)
+function fill(a,S){
+  if(S<=1)return a;const H=S>>1,b=new Float32Array(H*H*4);
+  for(let y=0;y<H;y++)for(let x=0;x<H;x++){let s=0,r=0,g=0,l=0;for(const i of[y*2*S+x*2,y*2*S+x*2+1,(y*2+1)*S+x*2,(y*2+1)*S+x*2+1])if(a[i*4+3]){s++;r+=a[i*4];g+=a[i*4+1];l+=a[i*4+2]}const j=(y*H+x)*4;if(s){b[j]=r/s;b[j+1]=g/s;b[j+2]=l/s;b[j+3]=1}}
+  fill(b,H);for(let y=0;y<S;y++)for(let x=0;x<S;x++){const i=(y*S+x)*4;if(!a[i+3]){const j=((y>>1)*H+(x>>1))*4;a[i]=b[j];a[i+1]=b[j+1];a[i+2]=b[j+2];a[i+3]=b[j+3]}}
+  return a;
+}
+function mirror(v){const S=v.S,mask=new Uint8Array(S*S),rgba=new Float32Array(S*S*4);for(let y=0;y<S;y++)for(let x=0;x<S;x++){const i=y*S+x,j=y*S+S-1-x;mask[i]=v.mask[j];for(let k=0;k<4;k++)rgba[i*4+k]=v.rgba[j*4+k]}return{S,mask,rgba,asp:v.asp}}
+// Espalda inventada: colores del borde de la vista de frente, sin repetir la cara
+function fakeBack(v){const S=v.S,o=mirror(v),A=new Float32Array(S*S*4);
+  for(let y=0;y<S;y++)for(const[a,b]of runs(o,y+.5,S,S,2)){const x0=Math.round(a),x1=Math.round(b)-1,k=Math.max(1,(x1-x0)*.08|0),p=(y*S+Math.min(S-1,x0+k))*4,q=(y*S+Math.max(0,x1-k))*4;
+    for(let x=x0;x<=x1;x++){const t=(x-x0)/Math.max(1,x1-x0),i=(y*S+x)*4;for(let c=0;c<3;c++)A[i+c]=o.rgba[p+c]*(1-t)+o.rgba[q+c]*t;A[i+3]=1}}
+  return{S,mask:o.mask,rgba:fill(A,S),asp:v.asp}}
+// Tramos llenos de una fila, en unidades de vóxel
+function runs(v,y,ny,len,minw){const S=v.S,r=clamp(y/ny*S|0,0,S-1),o=[];let a=-1;for(let x=0;x<=S;x++){const on=x<S&&v.mask[r*S+x]>127;if(on&&a<0)a=x;if(!on&&a>=0){const p=a/S*len,q=x/S*len;if(o.length&&p-o[o.length-1][1]<minw*.6)o[o.length-1][1]=q;else o.push([p,q]);a=-1}}return o.filter(t=>t[1]-t[0]>=minw*.5)}
+// Distancia al borde y radio local de cada zona
+function dist(on,w,h){
+  const I=1e9,f=new Float64Array(w*h);const dt=(g,n)=>{const v=[0],z=[-I,I],d=new Float64Array(n);let k=0;for(let q=1;q<n;q++){let s;while((s=((g[q]+q*q)-(g[v[k]]+v[k]*v[k]))/(2*q-2*v[k]))<=z[k])k--;k++;v[k]=q;z[k]=s;z[k+1]=I}k=0;for(let q=0;q<n;q++){while(z[k+1]<q)k++;d[q]=(q-v[k])**2+g[v[k]]}return d};
+  const W=w+2,H=h+2,t=new Float64Array(W*H);for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(on[y*w+x])t[(y+1)*W+x+1]=1e6;
+  for(let x=0;x<W;x++){const g=new Float64Array(H);for(let y=0;y<H;y++)g[y]=t[y*W+x];const d=dt(g,H);for(let y=0;y<H;y++)t[y*W+x]=d[y]}
+  for(let y=0;y<H;y++)t.set(dt(t.slice(y*W,y*W+W),W),y*W);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)f[y*w+x]=Math.sqrt(t[(y+1)*W+x+1]);return f}
+function localR(D,w,h){const R=new Float32Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const r=D[y*w+x];if(r<=0)continue;let ridge=1;for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+a,Y=y+b;if(X>=0&&Y>=0&&X<w&&Y<h&&D[Y*w+X]>=r+.95)ridge=0}if(!ridge)continue;const q=Math.ceil(r);
+    for(let j=Math.max(0,y-q);j<=Math.min(h-1,y+q);j++)for(let i=Math.max(0,x-q);i<=Math.min(w-1,x+q);i++)if((i-x)**2+(j-y)**2<r*r&&R[j*w+i]<r)R[j*w+i]=r}return R}
+
+function shape(V,o){ // V:{F,L,T}  L mira a la izquierda
+  const F=V.F,L=V.L,H=1;let W=F?F.asp:o.thk*Math.min(1,L.asp),D=L?L.asp:o.thk*Math.min(1,F.asp);
+  if(V.T&&F&&!L)D=F.asp/V.T.asp;
+  const s=o.res/Math.max(W,H,D),P=3,w=W*s,h=H*s,d=D*s,nx=Math.ceil(w)+P*2,ny=Math.ceil(h)+P*2,nz=Math.ceil(d)+P*2;
+  let f=new Float32Array(nx*ny*nz).fill(-2);const id=(x,y,z)=>x+nx*(y+ny*z),p=o.pow;
+  const grid=(v,len)=>{const n=Math.ceil(len),hh=Math.ceil(h),on=new Uint8Array(n*hh);for(let y=0;y<hh;y++)for(let x=0;x<n;x++)on[y*n+x]=v.mask[Math.min(v.S-1,(y+.5)/h*v.S|0)*v.S+Math.min(v.S-1,(x+.5)/len*v.S|0)]>127;return{on,n,hh}};
+  if(F&&L){
+    const g=grid(F,w),R=localR(dist(g.on,g.n,g.hh),g.n,g.hh);let Rm=0;for(const r of R)if(r>Rm)Rm=r;
+    const Lm=mirror(L); // z crece hacia el frente
+    let lastS=null;
+    for(let y=0;y<g.hh;y++){const a=runs(F,y+.5,h,w,1.4);let b=runs(Lm,y+.5,h,d,1.4);if(!b.length)b=lastS||[[0,d]];else lastS=b;
+      const Y=P+g.hh-1-y,lim=o.limb&&y<g.hh*.86;
+      for(const[x0,x1]of a)for(const[z0,z1]of b){const cx=(x0+x1)/2,hx=Math.max(.9,(x1-x0)/2),cz=(z0+z1)/2,hz=Math.max(.9,(z1-z0)/2);
+        for(let x=Math.max(0,Math.floor(x0-2)+P);x<Math.min(nx,x1+P+2);x++){const u=Math.abs(x+.5-P-cx)/hx;let q=hz;
+          if(lim){const gx=clamp(x-P,0,g.n-1),r=R[y*g.n+gx];if(r>0&&r<Rm*.62)q=Math.min(hz,Math.max(1.2,r*1.4))}
+          for(let z=Math.max(0,Math.floor(z0-2)+P);z<Math.min(nz,z1+P+2);z++){const v=Math.abs(z+.5-P-cz)/q,val=clamp((1-Math.pow(Math.pow(u,p)+Math.pow(v,p),1/p))*Math.min(hx,q),-2,2),i=id(x,Y,z);if(val>f[i])f[i]=val}}}}
+  }else{
+    const v=F||mirror(L),len=F?w:d,oth=F?d:w,g=grid(v,len),D0=dist(g.on,g.n,g.hh),R=localR(D0,g.n,g.hh);let Rm=0;for(const r of R)if(r>Rm)Rm=r;
+    for(let y=0;y<g.hh;y++)for(let x=0;x<g.n;x++){const e=D0[y*g.n+x];if(!e)continue;const r=R[y*g.n+x]||e,t=Math.max(0,Math.min(1,e/r)),hz=Math.max(1,oth/2*Math.sqrt(r/Rm)*Math.pow(1-Math.pow(1-t,p),1/p));
+      for(let k=0;k<(F?nz:nx);k++){const val=clamp(hz-Math.abs(k+.5-P-oth/2),-2,2),i=F?id(x+P,P+g.hh-1-y,k):id(k,P+g.hh-1-y,x+P);f[i]=val}}
+  }
+  if(V.T){const S=V.T.S,on=new Uint8Array(nx*nz);for(let z=0;z<nz;z++)for(let x=0;x<nx;x++){const u=(x+.5-P)/w,v=(z+.5-P)/d;on[z*nx+x]=u>=0&&v>=0&&u<1&&v<1&&V.T.mask[(v*S|0)*S+(u*S|0)]>127}
+    const a=dist(on,nx,nz),b=dist(on.map(v=>v?0:1),nx,nz);for(let z=0;z<nz;z++)for(let x=0;x<nx;x++){const q=clamp(on[z*nx+x]?a[z*nx+x]-.5:.5-b[z*nx+x],-2,2);for(let y=0;y<ny;y++){const i=id(x,y,z);if(f[i]>q)f[i]=q}}}
+  for(let k=0;k<o.blur;k++)for(const st of[1,nx,nx*ny]){const g=f.slice();for(let i=st;i<f.length-st;i++)f[i]=g[i]*.5+(g[i-st]+g[i+st])*.25}
+  for(let z=0;z<nz;z++)for(let y=0;y<ny;y++)for(let x=0;x<nx;x++)if(!x||!y||!z||x==nx-1||y==ny-1||z==nz-1)f[id(x,y,z)]=-1;
+  return{f,nx,ny,nz,P,w,h,d,s,hh:Math.ceil(h)}
+}
+function surface(g){ // surface nets
+  const{f,nx,ny,nz}=g,ix=new Int32Array(f.length).fill(-1),V=[],T=[],st=[1,nx,nx*ny],C=[];
+  for(let k=0;k<8;k++)C.push([k&1,k>>1&1,k>>2&1]);const E=[];for(let a=0;a<8;a++)for(const b of[1,2,4])if(!(a&b))E.push([a,a|b]);
+  const off=C.map(c=>c[0]+c[1]*st[1]+c[2]*st[2]);
+  for(let z=0;z<nz-1;z++)for(let y=0;y<ny-1;y++)for(let x=0;x<nx-1;x++){const i=x+nx*(y+ny*z);let m=0;for(let k=0;k<8;k++)if(f[i+off[k]]>0)m|=1<<k;if(!m||m==255)continue;
+    let n=0,X=0,Y=0,Z=0;for(const[a,b]of E)if((m>>a&1)!=(m>>b&1)){const p=f[i+off[a]],q=f[i+off[b]],t=p/(p-q);X+=C[a][0]+(C[b][0]-C[a][0])*t;Y+=C[a][1]+(C[b][1]-C[a][1])*t;Z+=C[a][2]+(C[b][2]-C[a][2])*t;n++}
+    ix[i]=V.length/3;V.push(x+X/n+.5,y+Y/n+.5,z+Z/n+.5)}
+  for(let z=1;z<nz-1;z++)for(let y=1;y<ny-1;y++)for(let x=1;x<nx-1;x++){const i=x+nx*(y+ny*z),s=f[i]>0;for(let a=0;a<3;a++){if(s==(f[i+st[a]]>0))continue;const u=st[(a+1)%3],v=st[(a+2)%3],p=ix[i-u-v],q=ix[i-v],r=ix[i],t=ix[i-u];if(p<0||q<0||r<0||t<0)continue;if(s)T.push(p,q,r,p,r,t);else T.push(p,r,q,p,t,r)}}
+  // descarta trocitos sueltos
+  const n=V.length/3,par=Int32Array.from({length:n},(_,i)=>i),fd=a=>{while(par[a]!=a)a=par[a]=par[par[a]];return a};
+  for(let i=0;i<T.length;i+=3){par[fd(T[i])]=fd(T[i+1]);par[fd(T[i+1])]=fd(T[i+2])}
+  const cnt=new Int32Array(n);let mx=0;for(let i=0;i<n;i++)mx=Math.max(mx,++cnt[fd(i)]);
+  const T2=[];for(let i=0;i<T.length;i+=3)if(cnt[fd(T[i])]>mx*.01)T2.push(T[i],T[i+1],T[i+2]);
+  return{v:Float64Array.from(V),t:Int32Array.from(T2)}
+}
+function smooth(m,it){const n=m.v.length/3;for(let k=0;k<it*2;k++){const s=new Float64Array(n*3),c=new Uint16Array(n),l=k%2?-.53:.5;for(let i=0;i<m.t.length;i+=3)for(let e=0;e<3;e++){const a=m.t[i+e],b=m.t[i+(e+1)%3];c[a]++;for(let q=0;q<3;q++)s[a*3+q]+=m.v[b*3+q]}
+  for(let i=0;i<n;i++)if(c[i])for(let q=0;q<3;q++)m.v[i*3+q]+=l*(s[i*3+q]/c[i]-m.v[i*3+q])}}
+
+// Reducción de triángulos por error cuadrático
+function reduce(m,goal){
+  const nv=m.v.length/3,P=m.v.slice(),Q=new Float64Array(nv*10),T=[],inc=Array.from({length:nv},()=>[]),ver=new Int32Array(nv),dead=new Uint8Array(nv);
+  const N=(a,b,c)=>{const ux=P[b*3]-P[a*3],uy=P[b*3+1]-P[a*3+1],uz=P[b*3+2]-P[a*3+2],vx=P[c*3]-P[a*3],vy=P[c*3+1]-P[a*3+1],vz=P[c*3+2]-P[a*3+2];return[uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx]};
+  for(let i=0;i<m.t.length;i+=3){const t=[m.t[i],m.t[i+1],m.t[i+2]],n=N(...t),l=Math.hypot(...n);if(!l)continue;const a=n[0]/l,b=n[1]/l,c=n[2]/l,d=-(a*P[t[0]*3]+b*P[t[0]*3+1]+c*P[t[0]*3+2]),w=l;const k=T.push(t)-1;
+    const q=[a*a,a*b,a*c,a*d,b*b,b*c,b*d,c*c,c*d,d*d];for(const v of t){inc[v].push(k);for(let j=0;j<10;j++)Q[v*10+j]+=q[j]*w}}
+  let live=T.length;
+  const err=(q,x,y,z)=>q[0]*x*x+2*q[1]*x*y+2*q[2]*x*z+2*q[3]*x+q[4]*y*y+2*q[5]*y*z+2*q[6]*y+q[7]*z*z+2*q[8]*z+q[9];
+  const q=new Float64Array(10);
+  const best=(a,b)=>{for(let j=0;j<10;j++)q[j]=Q[a*10+j]+Q[b*10+j];const A=q,mx=(P[a*3]+P[b*3])/2,my=(P[a*3+1]+P[b*3+1])/2,mz=(P[a*3+2]+P[b*3+2])/2;
+    const L2=(P[a*3]-P[b*3])**2+(P[a*3+1]-P[b*3+1])**2+(P[a*3+2]-P[b*3+2])**2,det=A[0]*(A[4]*A[7]-A[5]*A[5])-A[1]*(A[1]*A[7]-A[5]*A[2])+A[2]*(A[1]*A[5]-A[4]*A[2]),tr=A[0]+A[4]+A[7];
+    let o=null;if(Math.abs(det)>1e-4*tr*tr*tr){const x=-(A[3]*(A[4]*A[7]-A[5]*A[5])-A[1]*(A[6]*A[7]-A[5]*A[8])+A[2]*(A[6]*A[5]-A[4]*A[8]))/det,y=-(A[0]*(A[6]*A[7]-A[5]*A[8])-A[3]*(A[1]*A[7]-A[5]*A[2])+A[2]*(A[1]*A[8]-A[6]*A[2]))/det,z=-(A[0]*(A[4]*A[8]-A[6]*A[5])-A[1]*(A[1]*A[8]-A[6]*A[2])+A[3]*(A[1]*A[5]-A[4]*A[2]))/det;
+      if((x-mx)**2+(y-my)**2+(z-mz)**2<L2*2)o=[x,y,z,err(q,x,y,z)]}
+    if(!o)for(const[x,y,z]of[[mx,my,mz],[P[a*3],P[a*3+1],P[a*3+2]],[P[b*3],P[b*3+1],P[b*3+2]]]){const e=err(q,x,y,z);if(!o||e<o[3])o=[x,y,z,e]}
+    o[3]=Math.max(0,o[3])+L2*tr*1e-4;return o};
+  // montículo
+  const heap=[];const up=e=>{let i=heap.push(e)-1;while(i){const p=i-1>>1;if(heap[p][0]<=e[0])break;heap[i]=heap[p];i=p}heap[i]=e};
+  const pop=()=>{const r=heap[0],e=heap.pop();if(heap.length){let i=0;for(;;){let c=i*2+1;if(c>=heap.length)break;if(c+1<heap.length&&heap[c+1][0]<heap[c][0])c++;if(heap[c][0]>=e[0])break;heap[i]=heap[c];i=c}heap[i]=e}return r};
+  const add=(a,b)=>{const o=best(a,b);up([o[3],a,b,ver[a],ver[b],o[0],o[1],o[2]])};
+  for(const t of T)for(let e=0;e<3;e++){const a=t[e],b=t[(e+1)%3];if(a<b)add(a,b)}
+  const nb=a=>{const s=new Set();for(const k of inc[a])for(const v of T[k])if(v!=a)s.add(v);return s};
+  const flips=(a,b,x,y,z)=>{for(const k of inc[a]){const t=T[k];if(t.includes(b))continue;const n=N(...t),s=[P[a*3],P[a*3+1],P[a*3+2]];P[a*3]=x;P[a*3+1]=y;P[a*3+2]=z;const r=N(...t);P[a*3]=s[0];P[a*3+1]=s[1];P[a*3+2]=s[2];const l=Math.hypot(...n)*Math.hypot(...r);if(n[0]*r[0]+n[1]*r[1]+n[2]*r[2]<l*.2||!l)return 1}return 0};
+  while(live>goal&&heap.length){const[,a,b,va,vb,x,y,z]=pop();if(dead[a]||dead[b]||ver[a]!=va||ver[b]!=vb)continue;
+    const A=nb(a),B=nb(b);let c=0;for(const v of A)if(B.has(v))c++;if(c!=2)continue;if(flips(a,b,x,y,z)||flips(b,a,x,y,z))continue;
+    P[a*3]=x;P[a*3+1]=y;P[a*3+2]=z;for(let j=0;j<10;j++)Q[a*10+j]+=Q[b*10+j];dead[b]=1;
+    for(const k of inc[b]){const t=T[k];if(t.includes(a)){live--;for(const v of t)if(v!=b)inc[v]=inc[v].filter(j=>j!=k);T[k]=null}else{t[t.indexOf(b)]=a;inc[a].push(k)}}
+    inc[b]=[];ver[a]++;for(const v of nb(a))add(a,v)}
+  const map=new Int32Array(nv).fill(-1),v=[],t=[];for(const q of T)if(q)for(const i of q){if(map[i]<0){map[i]=v.length/3;v.push(P[i*3],P[i*3+1],P[i*3+2])}t.push(map[i])}
+  return{v:Float64Array.from(v),t:Int32Array.from(t)}
+}
+
+// Pega las fotos: cada triángulo usa la vista que mejor lo mira
+function paint(m,g,V,flat,metres){
+  const{P,w,h,d,nx,ny,nz,f,hh}=g,nt=m.t.length/3,nv=m.v.length/3,views=[];
+  if(V.F)views.push({v:V.F,n:[0,0,1],uv:(x,y,z)=>[x,y],b:.1},{v:V.B||(V.B=fakeBack(V.F)),n:[0,0,-1],uv:(x,y,z)=>[1-x,y],b:.05});
+  if(V.L)views.push({v:V.L,n:[1,0,0],uv:(x,y,z)=>[1-z,y],b:0},{v:V.R,n:[-1,0,0],uv:(x,y,z)=>[z,y],b:0});
+  if(V.T)views.push({v:V.T,n:[0,1,0],uv:(x,y,z)=>[x,z],b:0});
+  const fn=new Float32Array(nt*3),vn=new Float32Array(nv*3),lab=new Int8Array(nt),sc=[];
+  for(let i=0;i<nt;i++){const[a,b,c]=[m.t[i*3]*3,m.t[i*3+1]*3,m.t[i*3+2]*3],e=[0,1,2].map(k=>m.v[b+k]-m.v[a+k]),r=[0,1,2].map(k=>m.v[c+k]-m.v[a+k]),n=[e[1]*r[2]-e[2]*r[1],e[2]*r[0]-e[0]*r[2],e[0]*r[1]-e[1]*r[0]],l=Math.hypot(...n)||1;
+    for(let k=0;k<3;k++){fn[i*3+k]=n[k]/l;vn[a+k]+=n[k];vn[b+k]+=n[k];vn[c+k]+=n[k]}
+    const C=[0,1,2].map(k=>(m.v[a+k]+m.v[b+k]+m.v[c+k])/3);
+    const s=views.map(q=>{let o=q.n[0]*n[0]/l+q.n[1]*n[1]/l+q.n[2]*n[2]/l;if(q.n[1])return o>.72?2:-1;o+=q.b;if(o>.05){let hit=0;for(let k=2.5;k<nx+nz;k++){const x=C[0]+q.n[0]*k+fn[i*3]*1.2|0,y=C[1]+fn[i*3+1]*1.2|0,z=C[2]+q.n[2]*k+fn[i*3+2]*1.2|0;if(x<0||z<0||x>=nx||z>=nz)break;if(f[x+nx*(y+ny*z)]>.6&&++hit>1){o-=1.3;break}}}return o});
+    sc.push(s);lab[i]=s.indexOf(Math.max(...s))}
+  for(let i=0;i<nv;i++){const l=Math.hypot(vn[i*3],vn[i*3+1],vn[i*3+2])||1;for(let k=0;k<3;k++)vn[i*3+k]/=l}
+  const ed=new Map(),key=(a,b)=>a<b?a*nv+b:b*nv+a;for(let i=0;i<nt;i++)for(let e=0;e<3;e++){const k=key(m.t[i*3+e],m.t[i*3+(e+1)%3]);(ed.get(k)||ed.set(k,[]).get(k)).push(i)}
+  for(let r=0;r<3;r++)for(let i=0;i<nt;i++){const c={};for(let e=0;e<3;e++)for(const j of ed.get(key(m.t[i*3+e],m.t[i*3+(e+1)%3])))if(j!=i)c[lab[j]]=(c[lab[j]]||0)+1;for(const k in c)if(c[k]>=2&&+k!=lab[i]&&sc[i][k]>.12)lab[i]=+k}
+  // atlas
+  const S=views[0].v.S,cols=views.length>4?4:2,rows=2,at=mkCanvas(S*cols,S*rows),q=ctxOf(at);
+  views.forEach((e,i)=>{const im=q.createImageData(S,S);for(let k=0;k<S*S*4;k++)im.data[k]=k%4==3?255:e.v.rgba[k];q.putImageData(im,i%cols*S,(i/cols|0)*S);e.i=i});
+  if(views.length==2||views.length==5){const c=views.length;for(let i=c;i<cols*rows;i++)q.drawImage(at,0,0,S,S,i%cols*S,(i/cols|0)*S,S,S)}
+  const k0=metres/h,pos=[],nor=[],uv=[],col=[],idx=[],mp=new Map();
+  const nrm=(i)=>[clamp((m.v[i*3]-P)/w,0,1),clamp(1-(m.v[i*3+1]-(P+hh-h))/h,0,1),clamp((m.v[i*3+2]-P)/d,0,1)];
+  let lo=1e9;for(let i=1;i<m.v.length;i+=3)lo=Math.min(lo,m.v[i]);
+  const put=i=>pos.push((m.v[i*3]-P-w/2)*k0,(m.v[i*3+1]-lo)*k0,(m.v[i*3+2]-P-d/2)*k0);
+  const lin=c=>{c/=255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4};
+  for(let i=0;i<nt;i++){const e=views[lab[i]],U=[0,1,2].map(k=>e.uv(...nrm(m.t[i*3+k])));
+    if(flat){const c=[0,0,0];let n=0;for(const[a,b,s]of[[1,1,1],[4,1,1],[1,4,1],[1,1,4],[2,2,1],[1,2,2],[2,1,2]]){const t=a+b+s,x=(U[0][0]*a+U[1][0]*b+U[2][0]*s)/t,y=(U[0][1]*a+U[1][1]*b+U[2][1]*s)/t,p=(Math.min(S-1,y*S|0)*S+Math.min(S-1,x*S|0))*4;for(let j=0;j<3;j++)c[j]+=e.v.rgba[p+j];n++}
+      for(let k=0;k<3;k++){idx.push(pos.length/3);put(m.t[i*3+k]);nor.push(fn[i*3],fn[i*3+1],fn[i*3+2]);col.push(lin(c[0]/n),lin(c[1]/n),lin(c[2]/n),1)}}
+    else for(let k=0;k<3;k++){const vi=m.t[i*3+k],ky=vi*8+lab[i];let j=mp.get(ky);if(j===undefined){j=pos.length/3;mp.set(ky,j);put(vi);nor.push(vn[vi*3],vn[vi*3+1],vn[vi*3+2]);const a=1.5/S;uv.push((e.i%cols+clamp(U[k][0],a,1-a))/cols,((e.i/cols|0)+clamp(U[k][1],a,1-a))/rows)}idx.push(j)}}
+  return{pos:new Float32Array(pos),nor:new Float32Array(nor),uv:flat?null:new Float32Array(uv),col:flat?new Float32Array(col):null,idx:new Uint32Array(idx),atlas:flat?null:at,tris:nt}
+}
+// ZIP sin compresión con un solo archivo
+async function toZip(name,blob){const d=new Uint8Array(await blob.arrayBuffer()),n=new TextEncoder().encode(name);let c=-1;for(let i=0;i<d.length;i++){c^=d[i];for(let k=0;k<8;k++)c=c>>>1^(c&1?0xEDB88320:0)}c=~c>>>0;
+  const mk=(sig,pre,post)=>{const v=new DataView(new ArrayBuffer(4+pre.length*2+16+post.length*2));let o=0;v.setUint32(0,sig,true);o=4;for(const p of pre){v.setUint16(o,p,true);o+=2}for(const p of[c,d.length,d.length]){v.setUint32(o,p,true);o+=4}for(const p of[n.length,...post]){v.setUint16(o,p,true);o+=2}return new Uint8Array(v.buffer,0,o)};
+  const a=mk(0x04034b50,[20,0,0,0,0x5C21],[0]),b=mk(0x02014b50,[20,20,0,0,0,0x5C21],[0,0,0,0,0,0,0,0]),e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true);e.setUint16(8,1,true);e.setUint16(10,1,true);e.setUint32(12,b.length+n.length,true);e.setUint32(16,a.length+n.length+d.length,true);return new Blob([a,n,d,b,n,e.buffer],{type:'application/zip'})}
+async function toGLB(o){
+  const parts=[],bv=[],acc=[];let off=0;const view=(a,tg)=>{const u=new Uint8Array(a.buffer,a.byteOffset,a.byteLength);bv.push({buffer:0,byteOffset:off,byteLength:u.length,...(tg?{target:tg}:{})});parts.push(u);off+=u.length;const p=(4-off%4)%4;if(p){parts.push(new Uint8Array(p));off+=p}return bv.length-1};
+  const mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];o.pos.forEach((v,i)=>{mn[i%3]=Math.min(mn[i%3],v);mx[i%3]=Math.max(mx[i%3],v)});
+  const n=o.pos.length/3,at={},A=(a,type,ct,count,tg,x)=>acc.push({bufferView:view(a,tg),componentType:ct,count,type,...x})-1;
+  at.POSITION=A(o.pos,'VEC3',5126,n,34962,{min:mn,max:mx});at.NORMAL=A(o.nor,'VEC3',5126,n,34962);
+  if(o.uv)at.TEXCOORD_0=A(o.uv,'VEC2',5126,n,34962);if(o.col)at.COLOR_0=A(o.col,'VEC4',5126,n,34962);
+  const ix=A(n<65535?new Uint16Array(o.idx):o.idx,'SCALAR',n<65535?5123:5125,o.idx.length,34963);
+  const js={asset:{version:'2.0',generator:'Foto a 3D'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:'Modelo'}],meshes:[{primitives:[{attributes:at,indices:ix,material:0}]}],materials:[{name:'Material',pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.9}}]};
+  if(o.atlas){const b=await new Promise(r=>o.atlas.toBlob(r,'image/jpeg',.9));js.images=[{bufferView:view(new Uint8Array(await b.arrayBuffer())),mimeType:'image/jpeg'}];js.samplers=[{magFilter:9729,minFilter:9987,wrapS:33071,wrapT:33071}];js.textures=[{source:0,sampler:0}];js.materials[0].pbrMetallicRoughness.baseColorTexture={index:0}}
+  js.accessors=acc;js.bufferViews=bv;js.buffers=[{byteLength:off}];
+  let j=new TextEncoder().encode(JSON.stringify(js));const jl=Math.ceil(j.length/4)*4,J=new Uint8Array(jl).fill(32);J.set(j);
+  const u=(...a)=>new Uint8Array(new Uint32Array(a).buffer);
+  return new Blob([u(0x46546C67,2,28+jl+off,jl,0x4E4F534A),J,u(off,0x004E4942),...parts],{type:'model/gltf-binary'})
+}
+</script>
+<script>
+// ───────── VISOR ─────────
+const view=(()=>{
+  const c=document.getElementById('gl'),gl=c.getContext('webgl2',{antialias:true,alpha:true});if(!gl)return null;
+  let n=0,yaw=.55,pit=.12,zoom=1,box=[1,1,1],spin=!matchMedia('(prefers-reduced-motion:reduce)').matches,wire=0,hasT=0,goal=null;
+  const sh=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(x);return x},pr=gl.createProgram();
+  gl.attachShader(pr,sh(gl.VERTEX_SHADER,`#version 300 es
+layout(location=0)in vec3 p;layout(location=1)in vec3 n;layout(location=2)in vec3 c;uniform vec4 r;uniform vec4 k;uniform vec3 o;out vec3 N,C,B;
+vec3 R(vec3 v){v=vec3(v.x*r.x-v.z*r.y,v.y,v.x*r.y+v.z*r.x);return vec3(v.x,v.y*r.z-v.z*r.w,v.y*r.w+v.z*r.z);}
+void main(){vec3 q=R(p-o)*k.x;N=R(n);C=c;int i=gl_VertexID%3;B=vec3(i==0,i==1,i==2);float w=4.-q.z;gl_Position=vec4(q.x*k.y*4.,q.y*k.z*4.+k.w*w,(w-4.)*1.5,w);}`));
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`#version 300 es
+precision highp float;in vec3 N,C,B;uniform sampler2D t;uniform vec2 m;out vec4 f;
+void main(){vec3 a=m.x>.5?pow(texture(t,C.xy).rgb,vec3(2.2)):C;vec3 n=normalize(N);float l=.55+.5*max(0.,dot(n,normalize(vec3(-.4,.7,.7))))+.12*n.y;a=pow(a*l,vec3(1./2.2));
+if(m.y>.5){vec3 d=fwidth(B),e=smoothstep(vec3(0.),d*1.3,B);a=mix(vec3(.1,.03,.02),mix(a,vec3(1),.25),min(min(e.x,e.y),e.z));}f=vec4(a,1);}`));
+  gl.linkProgram(pr);gl.useProgram(pr);const U=k=>gl.getUniformLocation(pr,k),bufs=[0,1,2].map(i=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,0,0);return b}),tx=gl.createTexture();
+  gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);let dirty=1;
+  function draw(){if(goal!==null){yaw+=(goal-yaw)*.2;if(Math.abs(goal-yaw)<.01){yaw=goal;goal=null}dirty=1}else if(spin&&n){yaw+=.007;dirty=1}
+    const dpr=Math.min(2,devicePixelRatio||1),W=c.clientWidth*dpr|0,H=c.clientHeight*dpr|0;if(c.width!=W||c.height!=H){c.width=W;c.height=H;dirty=1}
+    if(dirty&&W&&H){dirty=0;gl.viewport(0,0,W,H);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);if(n){const a=W/H,wd=Math.hypot(box[0],box[2]),s=Math.min(1.3/box[1],1.75*a/wd)*zoom;
+      gl.uniform4f(U('r'),Math.cos(yaw),-Math.sin(yaw),Math.cos(pit),Math.sin(pit));gl.uniform4f(U('k'),s,1/a,1,.03);gl.uniform3f(U('o'),0,box[1]/2,0);gl.uniform2f(U('m'),hasT,wire);gl.drawArrays(gl.TRIANGLES,0,n)}}
+    requestAnimationFrame(draw)}
+  draw();
+  const pt=new Map();let d0=0;
+  c.onpointerdown=e=>{pt.set(e.pointerId,[e.clientX,e.clientY]);c.setPointerCapture(e.pointerId);spin=false;goal=null};
+  c.onpointermove=e=>{const p=pt.get(e.pointerId);if(!p)return;if(pt.size==1){yaw-=(e.clientX-p[0])*-.01;pit=clamp(pit+(e.clientY-p[1])*.008,-1.3,1.3)}p[0]=e.clientX;p[1]=e.clientY;if(pt.size==2){const[a,b]=[...pt.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d0)zoom=clamp(zoom*d/d0,.5,5);d0=d}dirty=1};
+  c.onpointerup=c.onpointercancel=e=>{pt.delete(e.pointerId);d0=0};
+  return{set(o){n=o.idx.length;const P=new Float32Array(n*3),N=new Float32Array(n*3),C=new Float32Array(n*3);const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];
+      o.idx.forEach((j,i)=>{for(let k=0;k<3;k++){const v=P[i*3+k]=o.pos[j*3+k];lo[k]=Math.min(lo[k],v);hi[k]=Math.max(hi[k],v);N[i*3+k]=o.nor[j*3+k];C[i*3+k]=o.uv?(k<2?o.uv[j*2+k]:0):o.col[j*4+k]}});box=lo.map((v,k)=>hi[k]-v);
+      [P,N,C].forEach((a,i)=>{gl.bindBuffer(gl.ARRAY_BUFFER,bufs[i]);gl.bufferData(gl.ARRAY_BUFFER,a,gl.STATIC_DRAW)});hasT=o.uv?1:0;
+      if(o.atlas){gl.bindTexture(gl.TEXTURE_2D,tx);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,o.atlas);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)}dirty=1},
+    clear(){n=0;dirty=1},look(a){spin=false;yaw=Math.atan2(Math.sin(yaw),Math.cos(yaw));goal=-a;if(goal-yaw<-Math.PI)goal+=2*Math.PI;pit=.08;zoom=1},wire(v){wire=v?1:0;dirty=1}}
+})();
+</script>
+<script>
+// ───────── INTERFAZ ─────────
+{
+const $=i=>document.getElementById(i),KEYS={F:'Frente',L:'Lado ← izquierda',B:'Espalda',R:'Lado → derecha',T:'Desde arriba'},ORDER=['F','L','B','R','T'];
+const KINDS={pers:{n:'Personaje',tri:56,pow:8,smo:4,limb:true,alto:1.7,pose:'De pie, con los brazos separados del cuerpo hacia abajo en forma de A y las piernas separadas.'},
+ obj:{n:'Muñeco u objeto',tri:50,pow:12,smo:4,limb:false,alto:.5,pose:'Objeto completo, sin nada delante.'},
+ mueb:{n:'Mesa o silla',tri:32,pow:100,smo:0,limb:false,alto:.9,pose:'Mueble vacío y completo. Las patas separadas y visibles.'},
+ arma:{n:'Arma o herramienta',tri:44,pow:45,smo:1,limb:false,alto:.3,pose:'En posición horizontal. El frente es la punta vista directamente, y en las vistas de lado se ve completa.'}};
+let src={},kind='pers',look='tex',bg='g',dense=null,geo=null,out=null,job=0,sample=true,V=null;
+const triN=()=>Math.round(100*Math.pow(200,$('tri').value/100)/10)*10,fmt=n=>n.toLocaleString('es-VE');
+const powV=()=>2+Math.pow($('pow').value/100,1.5)*12;
+const labels=()=>{$('triO').textContent=fmt(triN());$('tolO').textContent=$('tol').value;$('powO').textContent=$('pow').value;$('smoO').textContent=$('smo').value;$('thkO').textContent=$('thk').value+' %'};
+const wait=t=>new Promise(r=>{$('msg').textContent=t;setTimeout(r,30)});
+const press=(box,at,v)=>$(box).querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset[at]==v));
+
+$('kinds').innerHTML=Object.entries(KINDS).map(([k,v])=>`<button data-k="${k}">${v.n}</button>`).join('');
+function drawSlots(){$('slots').innerHTML=ORDER.map(k=>`<div class="slot ${src[k]?'on':''}"><label for="f${k}">${src[k]?'':KEYS[k]+(k=='T'?'<br>(opcional)':'')}</label><input class="hid" type="file" accept="image/*" id="f${k}" data-k="${k}">${src[k]?`<div><select data-k="${k}" aria-label="Qué vista es">${ORDER.map(q=>`<option value="${q}" ${q==k?'selected':''}>${KEYS[q]}</option>`).join('')}</select><button data-x="${k}" aria-label="Quitar ${KEYS[k]}">✕</button></div>`:''}</div>`).join('');
+  for(const k of ORDER)if(src[k]){const s=src[k],b=s.box,z=Math.min(1,300/b.h),c=mkCanvas(b.w*z,b.h*z),x=c.getContext('2d'),t=mkCanvas(b.w,b.h),q=ctxOf(t);q.drawImage(s.cv,-b.x,-b.y);const im=q.getImageData(0,0,b.w,b.h);for(let y=0;y<b.h;y++)for(let i=0;i<b.w;i++)if(!s.m[(y+b.y)*s.cv.width+i+b.x])im.data[(y*b.w+i)*4+3]=0;q.putImageData(im,0,0);x.drawImage(t,0,0,c.width,c.height);$('slots').querySelector(`[for=f${k}]`).append(c)}}
+function prompt(){const c=bg=='g'?'verde puro #00FF00':'magenta puro #FF00FF',p=KINDS[kind];$('prompt').textContent=`Crea una sola imagen horizontal con 4 vistas de ${$('what').value.trim()||'este objeto'}, una al lado de la otra en este orden de izquierda a derecha: 1) de frente, 2) de lado mirando hacia la izquierda de la imagen, 3) de espalda, 4) de lado mirando hacia la derecha de la imagen. Debe ser exactamente el mismo diseño en las 4, con los mismos colores, proporciones y altura, alineadas y con un espacio vacío entre ellas. ${p.pose} Vista ortográfica, sin perspectiva, a la altura del centro. Luz pareja, sin sombras en el piso. Fondo liso ${c}. Sin texto, sin números, sin líneas y sin nada más en la imagen.`}
+
+async function load(file){let bm;try{bm=await createImageBitmap(file,{imageOrientation:'from-image'})}catch(e){bm=await new Promise((r,j)=>{const i=new Image();i.onload=()=>r(i);i.onerror=j;i.src=URL.createObjectURL(file)})}
+  return bm}
+function toCv(bm,max){const s=Math.min(1,max/Math.max(bm.width,bm.height)),c=mkCanvas(bm.width*s,bm.height*s),x=ctxOf(c);x.imageSmoothingQuality='high';x.drawImage(bm,0,0,c.width,c.height);return c}
+const opt=()=>[+$('tol').value,$('hole').checked];
+const bbox=(m,w)=>{let a=1e9,b=-1,c=1e9,d=-1;for(let i=0;i<m.length;i++)if(m[i]){const x=i%w,y=i/w|0;if(x<a)a=x;if(x>b)b=x;if(y<c)c=y;if(y>d)d=y}return b<0?null:{x:a,y:c,w:b-a+1,h:d-c+1}};
+let sheetCv=null;
+function fromSheet(cv){const m=cutout(cv,...opt()),bs=m.some(v=>v)?split(m,cv.width,cv.height):[];if(!bs.length)throw 1;const mine=b=>{const q=new Uint8Array(m.length);for(let y=b.y;y<b.y+b.h;y++)for(let x=b.x;x<b.x+b.w;x++)q[y*cv.width+x]=m[y*cv.width+x];return q};
+  const keep=src;src={};bs.slice(0,5).forEach((b,i)=>src[ORDER[i]]={cv,m:mine(b),box:b,n:i});sheetCv=cv;return bs.length}
+function recut(){for(const k in src){const s=src[k];if(s.n!==undefined)continue;const m=cutout(s.cv,...opt()),b=bbox(m,s.cv.width);if(b){s.m=m;s.box=b}}
+  const sh=Object.entries(src).filter(e=>e[1].n!==undefined);if(sh.length){const cv=sh[0][1].cv,m=cutout(cv,...opt()),bs=m.some(v=>v)?split(m,cv.width,cv.height):[];if(bs.length>=Math.max(...sh.map(e=>e[1].n))+1)for(const[,s]of sh){const b=bs[s.n],q=new Uint8Array(m.length);for(let y=b.y;y<b.y+b.h;y++)for(let x=b.x;x<b.x+b.w;x++)q[y*cv.width+x]=m[y*cv.width+x];s.m=q;s.box=b}}}
+
+async function build(from){ // 0 vistas, 1 forma, 2 triángulos, 3 pintura
+  const me=++job;labels();$('save').disabled=true;$('saveMsg').textContent='';
+  if(!src.F&&!src.L&&!src.R){dense=null;view?.clear();$('info').textContent='';$('msg').textContent=Object.keys(src).length?'Falta una foto de frente o de lado':'Sube tus fotos para empezar';return}
+  try{
+    if(from<1||!V){await wait('Recortando fotos…');if(me!=job)return;const S=+$('tex').value;V={};for(const k in src)V[k]=mkView(src[k].cv,src[k].m,src[k].box,S);if(!V.L&&V.R)V.L=mirror(V.R);if(!V.R&&V.L)V.R=mirror(V.L);
+      if(!V.F&&V.B){V.F=mirror(V.B)}dense=null}
+    if(from<2||!dense){dense=null;await wait('Dando forma…');if(me!=job)return;const g=shape(V,{res:+$('res').value,pow:powV(),thk:$('thk').value/100,limb:$('limb').checked,blur:$('smo').value>2?1:0});
+      const d=surface(g);if(!d.t.length)throw 1;smooth(d,+$('smo').value);geo=g;dense=d}
+    if(from<3||!build.low){await wait('Ajustando triángulos…');if(me!=job)return;build.low=reduce(dense,triN())}
+    await wait('Pegando colores…');if(me!=job)return;
+    out=paint(build.low,geo,V,look=='flat',Math.max(.01,+$('alto').value||1));view?view.set(out):0;
+    $('info').innerHTML=`${fmt(out.tris)}<small>triángulos${sample?'<br>gato de ejemplo':''}</small>`;$('msg').textContent=view?'':'Tu navegador no puede mostrar 3D, pero sí puedes descargar';$('save').disabled=false;
+  }catch(e){console.error(e);dense=null;$('msg').textContent='No pude sacar la forma. Prueba otra foto o cambia «Quitar más fondo».'}
+}
+let tm;const later=(n,ms=250)=>{later.n=Math.min(later.n??9,n);clearTimeout(tm);labels();tm=setTimeout(()=>{const k=later.n;later.n=9;if(k<0){recut();drawSlots()}build(Math.max(0,k))},ms)};
+function setKind(k,go){kind=k;press('kinds','k',k);const p=KINDS[k];for(const i of['tri','pow','smo','alto'])$(i).value=p[i];$('limb').checked=p.limb;prompt();labels();if(go)later(1,0)}
+
+$('kinds').onclick=e=>{const k=e.target.dataset.k;if(k)setKind(k,true)};
+$('look').onclick=e=>{const l=e.target.dataset.l;if(l){look=l;press('look','l',l);later(3,0)}};
+$('bgs').onclick=e=>{const b=e.target.dataset.b;if(b){bg=b;press('bgs','b',b);prompt()}};
+$('what').oninput=prompt;
+$('tri').oninput=()=>later(2);for(const i of['pow','smo','thk','limb','res'])$(i).oninput=()=>later(1);$('tex').oninput=()=>later(0);$('alto').oninput=()=>later(3);for(const i of['tol','hole'])$(i).oninput=()=>later(-1,400);
+$('cams').onclick=e=>{const b=e.target;if(b.id=='wire'){const v=b.getAttribute('aria-pressed')!='true';b.setAttribute('aria-pressed',v);view?.wire(v)}else if(b.dataset.a)view?.look(+b.dataset.a)};
+$('sheet').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;await wait('Separando vistas…');try{const n=fromSheet(toCv(await load(f),2000));sample=false;drawSlots();build(0)}catch(x){$('msg').textContent='No encontré figuras. Usa una imagen con fondo liso.'}};
+$('slots').onchange=async e=>{const k=e.target.dataset.k;if(e.target.type=='file'){const f=e.target.files[0];if(!f)return;await wait('Leyendo foto…');try{const cv=toCv(await load(f),1100),m=cutout(cv,...opt()),b=bbox(m,cv.width);if(!b)throw 1;if(sample){src={};sample=false}src[k]={cv,m,box:b};drawSlots();build(0)}catch(x){$('msg').textContent='No pude leer esa foto. Prueba con otra de fondo liso.'}}
+  else if(k){const q=e.target.value,a=src[k],b=src[q];src[q]=a;if(b)src[k]=b;else delete src[k];drawSlots();build(0)}};
+$('slots').onclick=e=>{const k=e.target.dataset.x;if(k){delete src[k];sample=false;drawSlots();build(0)}};
+$('clear').onclick=()=>{src={};sample=false;drawSlots();build(0)};
+$('copy').onclick=async e=>{let ok=true;try{await navigator.clipboard.writeText($('prompt').textContent)}catch(x){const r=document.createRange();r.selectNodeContents($('prompt'));const s=getSelection();s.removeAllRanges();s.addRange(r);ok=document.execCommand&&document.execCommand('copy')}e.target.textContent=ok?'Copiado':'Texto seleccionado, cópialo';setTimeout(()=>$('copy').textContent='Copiar texto',2000)};
+$('save').onclick=async()=>{const M=$('saveMsg');M.textContent='Preparando archivo…';const b=await toGLB(out),name='modelo-'+out.tris+'.glb';
+  try{const d=window.claude?.use?await claude.use('downloads'):null;if(d)await d.save({filename:name.replace('.glb','.zip'),data:await toZip(name,b)});else if(window.claude)throw{code:'unavailable'};else{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click()}M.textContent=`Listo: ${name}, ${Math.max(1,Math.round(b.size/1024))} KB`+(d?'. Viene dentro de un .zip, ábrelo para sacarlo.':'')}
+  catch(x){M.textContent=x?.code=='declined'?'Cancelaste la descarga.':'La app no deja guardar aquí. Abre esta página en Chrome y descarga desde allí.'}};
+
+// Gato de ejemplo, dibujado aquí mismo
+function cat(){const c=mkCanvas(1600,620),x=c.getContext('2d');x.fillStyle='#00ff00';x.fillRect(0,0,1600,620);
+  const E=(a,b,r,s,f,rot=0)=>{x.fillStyle=f;x.beginPath();x.ellipse(a,b,r,s,rot,0,7);x.fill()},Pn=(f,...p)=>{x.fillStyle=f;x.beginPath();p.forEach((q,i)=>i?x.lineTo(...q):x.moveTo(...q));x.closePath();x.fill()};
+  const O='#e9a24a',K='#c67a2c',C='#fff0d8',H='#2f6fd0',D='#1f4d99',Y='#ffd23e',N='#3a2219';
+  const helm=(o,r)=>{x.save();x.beginPath();x.rect(o-r-30,20,r*2+60,182);x.clip();E(o,200,r,150,H);x.restore();x.fillStyle=D;x.beginPath();x.roundRect(o-r-8,186,r*2+16,26,12);x.fill()};
+  const front=(o,back)=>{E(o-52,520,40,72,K);E(o+52,520,40,72,K);E(o-56,578,48,24,C);E(o+56,578,48,24,C);E(o-112,400,28,82,K,.42);E(o+112,400,28,82,K,-.42);E(o-140,462,28,26,C);E(o+140,462,28,26,C);E(o,430,98,122,O);
+    if(back){for(const y of[380,430,480])E(o,y,54,10,K)}else E(o,450,60,86,C);
+    E(o,232,128,108,O);Pn(K,[o-122,190],[o-112,70],[o-40,130]);Pn(K,[o+122,190],[o+112,70],[o+40,130]);helm(o,124);
+    if(!back){E(o-50,244,20,26,'#fff');E(o+50,244,20,26,'#fff');E(o-48,248,12,18,N);E(o+48,248,12,18,N);E(o,290,46,30,C);E(o,276,13,9,'#e0637a');Pn(Y,[o-20,150],[o+20,150],[o,112])}else{x.fillStyle=Y;x.fillRect(o-16,60,32,124)}};
+  const side=(o,s)=>{x.save();x.translate(o,0);x.scale(s,1);x.lineCap='round';x.lineWidth=34;x.strokeStyle=K;x.beginPath();x.moveTo(60,500);x.quadraticCurveTo(170,520,158,400);x.stroke();E(0,520,46,72,K);E(-22,578,68,24,C);E(0,430,84,122,O);E(-62,455,26,80,C);E(-4,410,30,80,K,.1);E(-10,474,28,26,C);
+    E(0,232,116,108,O);E(-104,286,34,28,C);E(-134,274,10,9,'#e0637a');E(-76,244,14,26,'#fff');E(-82,248,9,18,N);Pn(K,[-30,150],[4,64],[52,140]);helm(0,116);x.restore()};
+  front(210,0);side(600,1);front(1000,1);side(1390,-1);return c}
+window.addEventListener('load',async()=>{setKind('pers');$('alto').value=1.2;fromSheet(cat());drawSlots();await build(0)});
+drawSlots();prompt();labels();
+window.__t={toZip,fromSheet,build,setKind,get out(){return out},get src(){return src},set sample(v){sample=v},drawSlots,toGLB};
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(e.id&&e.type!='file')was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body></html>
