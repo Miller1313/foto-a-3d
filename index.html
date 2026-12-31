@@ -78,7 +78,7 @@ input[type=range]{width:100%;height:44px;accent-color:var(--clay);margin:0}input
 <div class="f"><span><label for="thk">Grosor si solo hay una vista</label><output id="thkO"></output></span><input type="range" id="thk" min="5" max="100" value="45"></div>
 <div class="f"><span><label for="res">Detalle de la forma</label></span><select id="res"><option value="64">Rápido</option><option value="96" selected>Normal</option><option value="136">Alto, tarda más</option></select></div>
 <div class="f"><span><label for="tex">Tamaño de la textura</label></span><select id="tex"><option value="256">Liviana</option><option value="512" selected>Normal</option><option value="1024">Alta</option></select></div>
-<label class="row" style="flex-wrap:nowrap"><input type="checkbox" id="limb" checked> Brazos y piernas delgados de lado</label>
+<label class="row" style="flex-wrap:nowrap"><input type="checkbox" id="limb" checked> Brazos y manos separados del cuerpo</label>
 <label class="row" style="flex-wrap:nowrap"><input type="checkbox" id="hole"> Abrir huecos entre patas cuando el fondo no es verde ni rosado</label>
 </div>
 <p class="dim">Todo se procesa en tu teléfono, también la IA<span id="iaT">, que se descarga una sola vez (unos 50 MB)</span>. Las fotos no se envían a ningún sitio. Los huecos que ninguna vista muestra, como el interior de una taza, quedan rellenos.</p><div class="row" id="ver" hidden><span id="verT"></span><button id="verB">Buscar actualización</button></div></div></section>
@@ -139,8 +139,10 @@ function mkView(cv,m,b,S){cv=cv.clean||(cv.clean=despill(cv));
   const e=Math.max(1,S>>8);
   for(let y=0;y<S;y++)for(let X=0;X<S;X++){const i=y*S+X;let ok=mask[i]>250;for(let k=1;ok&&k<=e+1;k++)ok=(X-k<0||mask[i-k]>250)&&(X+k>=S||mask[i+k]>250)&&(y-k<0||mask[i-k*S]>250)&&(y+k>=S||mask[i+k*S]>250);
     if(ok){rgba[i*4]=col[i*4];rgba[i*4+1]=col[i*4+1];rgba[i*4+2]=col[i*4+2];rgba[i*4+3]=1}}
-  return{S,mask,rgba:fill(rgba,S),asp:b.w/b.h}
+  return{S,mask,ok:softOk(rgba,S),rgba:fill(rgba,S),asp:b.w/b.h}
 }
+// Confianza del color: baja cerca del borde de la foto
+function softOk(a,S){const k=Math.max(2,S/90|0);let o=new Float32Array(S*S);for(let i=0;i<S*S;i++)o[i]=a[i*4+3];for(const st of[1,S]){const q=new Float32Array(S*S);for(let j=0;j<S;j++){let c=0;const at=i=>i<0||i>=S?0:o[st==1?j*S+i:i*S+j];for(let i=-k;i<S;i++){c+=at(i+k)-at(i-k-1);if(i>=0)q[st==1?j*S+i:i*S+j]=c/(2*k+1)}}o=q}for(let i=0;i<S*S;i++)o[i]=a[i*4+3]?clamp(o[i]*2-.95,.02,1):0;return o}
 // Rellena los píxeles vacíos con el color más cercano (pirámide)
 function fill(a,S){
   if(S<=1)return a;const H=S>>1,b=new Float32Array(H*H*4);
@@ -148,12 +150,12 @@ function fill(a,S){
   fill(b,H);for(let y=0;y<S;y++)for(let x=0;x<S;x++){const i=(y*S+x)*4;if(!a[i+3]){const j=((y>>1)*H+(x>>1))*4;a[i]=b[j];a[i+1]=b[j+1];a[i+2]=b[j+2];a[i+3]=b[j+3]}}
   return a;
 }
-function mirror(v){const S=v.S,mask=new Uint8Array(S*S),rgba=new Float32Array(S*S*4);for(let y=0;y<S;y++)for(let x=0;x<S;x++){const i=y*S+x,j=y*S+S-1-x;mask[i]=v.mask[j];for(let k=0;k<4;k++)rgba[i*4+k]=v.rgba[j*4+k]}let dep=null;if(v.dep){dep=new Float32Array(DS*DS);for(let y=0;y<DS;y++)for(let x=0;x<DS;x++)dep[y*DS+x]=v.dep[y*DS+DS-1-x]}return{S,mask,rgba,asp:v.asp,dep}}
+function mirror(v){const S=v.S,mask=new Uint8Array(S*S),rgba=new Float32Array(S*S*4),ok=new Float32Array(S*S);for(let y=0;y<S;y++)for(let x=0;x<S;x++){const i=y*S+x,j=y*S+S-1-x;mask[i]=v.mask[j];ok[i]=v.ok[j];for(let k=0;k<4;k++)rgba[i*4+k]=v.rgba[j*4+k]}let dep=null;if(v.dep){dep=new Float32Array(DS*DS);for(let y=0;y<DS;y++)for(let x=0;x<DS;x++)dep[y*DS+x]=v.dep[y*DS+DS-1-x]}return{S,mask,ok,rgba,asp:v.asp,dep}}
 // Espalda inventada: colores del borde de la vista de frente, sin repetir la cara
 function fakeBack(v){const S=v.S,o=mirror(v),A=new Float32Array(S*S*4);
   for(let y=0;y<S;y++)for(const[a,b]of runs(o,y+.5,S,S,2)){const x0=Math.round(a),x1=Math.round(b)-1,k=Math.max(1,(x1-x0)*.08|0),p=(y*S+Math.min(S-1,x0+k))*4,q=(y*S+Math.max(0,x1-k))*4;
     for(let x=x0;x<=x1;x++){const t=(x-x0)/Math.max(1,x1-x0),i=(y*S+x)*4;for(let c=0;c<3;c++)A[i+c]=o.rgba[p+c]*(1-t)+o.rgba[q+c]*t;A[i+3]=1}}
-  return{S,mask:o.mask,rgba:fill(A,S),asp:v.asp}}
+  return{S,mask:o.mask,ok:o.ok,rgba:fill(A,S),asp:v.asp}}
 // Tramos llenos de una fila, en unidades de vóxel
 function runs(v,y,ny,len,minw){const S=v.S,r=clamp(y/ny*S|0,0,S-1),o=[];let a=-1;for(let x=0;x<=S;x++){const on=x<S&&v.mask[r*S+x]>127;if(on&&a<0)a=x;if(!on&&a>=0){const p=a/S*len,q=x/S*len;if(o.length&&p-o[o.length-1][1]<minw*.6)o[o.length-1][1]=q;else o.push([p,q]);a=-1}}return o.filter(t=>t[1]-t[0]>=minw*.5)}
 // Distancia al borde y radio local de cada zona
@@ -198,20 +200,20 @@ const DS=256; // tamaño del mapa de profundidad por vista
 function lsq(A,n){const M=Array.from({length:n},()=>new Float64Array(n+1));for(const[c,v,w]of A)for(let i=0;i<n;i++)if(c[i]){for(let j=0;j<n;j++)M[i][j]+=c[i]*c[j]*w;M[i][n]+=c[i]*v*w}
   for(let i=0;i<n;i++)M[i][i]+=1e-6;for(let i=0;i<n;i++){let p=i;for(let k=i+1;k<n;k++)if(Math.abs(M[k][i])>Math.abs(M[p][i]))p=k;[M[i],M[p]]=[M[p],M[i]];for(let k=0;k<n;k++)if(k!=i){const q=M[k][i]/M[i][i];for(let j=i;j<=n;j++)M[k][j]-=q*M[i][j]}}return M.map((r,i)=>r[n]/r[i])}
 function shapeDepth(V,o){
-  const F=V.F,L=V.L,W=F.asp,D=L.asp,s=o.res/Math.max(W,1,D),P=3,w=W*s,h=s,d=D*s,nw=Math.ceil(w),hh=Math.ceil(h),nd=Math.ceil(d),nx=nw+P*2,ny=hh+P*2,nz=nd+P*2;
+  const F=V.F,L=V.L,W=F.asp,D=L.asp,s=o.res/Math.max(1,W*.72,D*.72),P=3,w=W*s,h=s,d=D*s,nw=Math.ceil(w),hh=Math.ceil(h),nd=Math.ceil(d),nx=nw+P*2,ny=hh+P*2,nz=nd+P*2;
   const Lz=mirror(L),Rz=V.R,Bx=V.B&&V.B.dep?mirror(V.B):null; // x y z crecientes hacia la derecha en todas
   const samp=(v,len,n)=>{const on=new Uint8Array(n*hh),q=new Float32Array(n*hh);for(let y=0;y<hh;y++)for(let x=0;x<n;x++){const a=Math.min(.9999,(x+.5)/len),b=Math.min(.9999,(y+.5)/h);on[y*n+x]=v.mask[(b*v.S|0)*v.S+(a*v.S|0)]>127?1:0;
       if(v.dep){const X=clamp(a*DS-.5,0,DS-1.001),Y=clamp(b*DS-.5,0,DS-1.001),i=X|0,j=Y|0,f=X-i,g=Y-j,t=v.dep;q[y*n+x]=(t[j*DS+i]*(1-f)+t[j*DS+i+1]*f)*(1-g)+(t[(j+1)*DS+i]*(1-f)+t[(j+1)*DS+i+1]*f)*g}}return{on,q,n}};
   const solid=(on,n)=>{const a=dist(on,n,hh),b=dist(on.map(v=>v?0:1),n,hh),f=new Float32Array(n*hh);for(let i=0;i<f.length;i++)f[i]=on[i]?a[i]-.5:.5-b[i];return{a,f,R:localR(a,n,hh)}};
   const ends=(g)=>{const lo=new Float32Array(hh).fill(-1),hi=new Float32Array(hh).fill(-1);for(let y=0;y<hh;y++)for(let x=0;x<g.n;x++)if(g.on[y*g.n+x]){if(lo[y]<0)lo[y]=x;hi[y]=x+1}return{lo,hi}};
   // Coloca dos vistas opuestas (A mira desde +, B desde −) usando el contorno de la vista perpendicular
-  const pair=(A,B,sil,e,full)=>{const n=A.n,eq=[],rowMax=g=>{const m=new Float32Array(hh).fill(NaN);for(let y=0;y<hh;y++){const a=[];for(let x=0;x<n;x++)if(sil.a[y*n+x]>1.2)a.push(g.q[y*n+x]);if(a.length){a.sort((p,q)=>q-p);m[y]=a[a.length*.03|0]}}return m},ma=rowMax(A),mb=B&&rowMax(B);
-    for(let y=0;y<hh;y++)if(e.hi[y]>0){const t=y/hh;if(ma[y]==ma[y])eq.push([[ma[y],1,t,0,0,0],e.hi[y],1]);if(B&&mb[y]==mb[y])eq.push([[0,0,0,-mb[y],1,t],e.lo[y],1])}
-    if(B)for(let y=0;y<hh;y++)for(let x=0;x<n;x++){const i=y*n+x,a=sil.a[i];if(a>1.5&&a<=2.6){const t=y/hh;eq.push([[A.q[i],1,t,B.q[i],-1,-t],1.1*Math.sqrt(Math.max(1,2*sil.R[i]*a-a*a)),.25])}}
+  const pair=(A,B,sil,e,full,skip)=>{const n=A.n,eq=[],rowMax=g=>{const m=new Float32Array(hh).fill(NaN);for(let y=0;y<hh;y++){const a=[];for(let x=0;x<n;x++)if(sil.a[y*n+x]>1.2)a.push(g.q[y*n+x]);if(a.length){a.sort((p,q)=>q-p);m[y]=a[a.length*.03|0]}}return m},ma=rowMax(A),mb=B&&rowMax(B);
+    for(let y=0;y<hh;y++)if(e.hi[y]>0&&!(skip&&skip[y])){const t=y/hh;if(ma[y]==ma[y])eq.push([[ma[y],1,t,0,0,0],e.hi[y],1]);if(B&&mb[y]==mb[y])eq.push([[0,0,0,-mb[y],1,t],e.lo[y],1])}
+    if(B)for(let y=0;y<hh;y++)if(!(skip&&skip[y]))for(let x=0;x<n;x++){const i=y*n+x,a=sil.a[i];if(a>1.5&&a<=2.6){const t=y/hh;eq.push([[A.q[i],1,t,B.q[i],-1,-t],1.1*Math.sqrt(Math.max(1,2*sil.R[i]*a-a*a)),.25])}}
     let k=lsq(eq,6);const rng=g=>{const a=[];for(let i=0;i<g.q.length;i+=3)if(sil.a[i]>2)a.push(g.q[i]);a.sort((p,q)=>p-q);return Math.max(.02,a[a.length*.95|0]-a[a.length*.05|0])};
     const lim=(v,g)=>{const r=full/rng(g);return clamp(v,r*.2,r*.85)};k[0]=lim(B?k[0]:0,A);if(!B)k[0]=full*.45/rng(A);if(B)k[3]=lim(k[3],B);
-    const place=(g,m,sc,sg,edge)=>{let r=[];for(let y=0;y<hh;y++)r.push(e.hi[y]>0&&m[y]==m[y]?edge[y]-sg*sc*m[y]:NaN);
-      const K=Math.max(2,hh*.05|0);let med=r.map((_,y)=>{const a=[];for(let j=-K;j<=K;j++){const v=r[clamp(y+j,0,hh-1)];if(v==v)a.push(v)}a.sort((p,q)=>p-q);return a.length?a[a.length>>1]:NaN});let last=med.find(v=>v==v);med=med.map(v=>v==v?last=v:last);
+    const place=(g,m,sc,sg,edge)=>{let r=[];for(let y=0;y<hh;y++)r.push(e.hi[y]>0&&!(skip&&skip[y])&&m[y]==m[y]?edge[y]-sg*sc*m[y]:NaN);
+      const K=Math.max(2,hh*.05|0);{let p=-1;for(let y=0;y<hh;y++)if(r[y]==r[y]){if(p>=0)for(let j=p+1;j<y;j++)r[j]=r[p]+(r[y]-r[p])*(j-p)/(y-p);p=y}}let med=r.map((_,y)=>{const a=[];for(let j=-K;j<=K;j++){const v=r[clamp(y+j,0,hh-1)];if(v==v)a.push(v)}a.sort((p,q)=>p-q);return a.length?a[a.length>>1]:NaN});let last=med.find(v=>v==v);med=med.map(v=>v==v?last=v:last);
       const off=med.map((_,y)=>{let a=0,b=0;for(let j=-K;j<=K;j++){const c=1-Math.abs(j)/(K+1);a+=med[clamp(y+j,0,hh-1)]*c;b+=c}return a/b});
       const z=new Float32Array(n*hh);for(let y=0;y<hh;y++)for(let x=0;x<n;x++)z[y*n+x]=off[y]+sg*sc*g.q[y*n+x];return z};
     const za=place(A,ma,k[0],1,e.hi),zb=B?place(B,mb,k[3],-1,e.lo):null;
@@ -219,11 +221,20 @@ function shapeDepth(V,o){
     for(let i=0;i<za.length;i++){const a=sil.a[i];if(a<=0)continue;const R=sil.R[i]||a,y=i/n|0,u=1-Math.min(1,a/Math.min(R,full*.22)),dr=o.round*Math.min(R,full*.22)*(1-Math.sqrt(1-u*u));za[i]-=dr;if(zb){zb[i]+=dr;const th=Math.min(1.2*Math.sqrt(Math.max(1,2*R*a-a*a)),(e.hi[y]-e.lo[y])*.95),c=th-(za[i]-zb[i]);if(c>0){za[i]+=c/2;zb[i]-=c/2}}}
     return{za,zb,k}};
   const fr=samp(F,w,nw),bk=Bx?samp(Bx,w,nw):null,lf=samp(Lz,d,nd),rt=Rz&&Rz.dep?samp(Rz,d,nd):null,sF=solid(fr.on,nw),sL=solid(lf.on,nd);
-  const z=pair(fr,bk,sF,ends(lf),d),x=pair(lf,rt,sL,ends(fr),w);
+  // Zona del cuerpo sin brazos: ancho típico de la mitad de abajo
+  const eF=ends(fr),hw=[],mids=[];for(let y=hh*.5|0;y<hh*.93;y++)if(eF.hi[y]>0){hw.push((eF.hi[y]-eF.lo[y])/2);mids.push((eF.hi[y]+eF.lo[y])/2)}
+  const med=a=>a.sort((p,q)=>p-q)[a.length>>1],bh=o.limb&&hw.length?med(hw):1e9,cx=hw.length?med(mids):w/2;
+  const skip=new Uint8Array(hh);if(o.limb)for(let y=0;y<hh;y++)skip[y]=eF.hi[y]-eF.lo[y]>bh*2.5?1:0;if(skip.reduce((a,b)=>a+b,0)>hh*.8)skip.fill(0);
+  // Torso: puede ser más angosto que las piernas o la ropa
+  const up=[];for(let y=hh*.2|0;y<hh*.52;y++)if(eF.hi[y]>0&&!skip[y])up.push((eF.hi[y]-eF.lo[y])/2);const bu=up.length>hh*.05?Math.min(bh,med(up)):bh,out=(X,y)=>Math.max(0,Math.abs(X+.5-cx)-(skip[y]?bu*.85:bh*1.05));
+  const eL=ends(lf),z=pair(fr,bk,sF,eL,d),x=pair(lf,rt,sL,eF,Math.min(w,bh*2.4),skip);
+  // Brazos y manos: grosor propio, centrado entre el frente y la espalda
+  if(o.limb)for(let y=0;y<hh;y++)for(let X=0;X<nw;X++){const i=y*nw+X,t=Math.min(1,out(X,y)/3);if(!t||!sF.R[i])continue;const R=sF.R[i],a=Math.max(.5,sF.a[i]),cap=Math.max(3,2.1*Math.sqrt(Math.max(1,2*R*a-a*a))),b=z.zb?z.zb[i]:z.za[i]-cap,th=Math.min(z.za[i]-b,cap);let c=(z.za[i]+b)/2;const lo=eL.lo[y],hi=eL.hi[y];if(hi>0)c=hi-lo>th?clamp(c,lo+th/2,hi-th/2):(lo+hi)/2;
+    z.za[i]+=(c+th/2-z.za[i])*t;if(z.zb)z.zb[i]+=(c-th/2-z.zb[i])*t}
   const slope=(a,n)=>{const g=new Float32Array(a.length);for(let y=0;y<hh;y++)for(let i=0;i<n;i++){const q=y*n+i,u=(a[y*n+Math.min(n-1,i+1)]-a[y*n+Math.max(0,i-1)])/2,v=(a[Math.min(hh-1,y+1)*n+i]-a[Math.max(0,y-1)*n+i])/2;g[q]=1/Math.sqrt(1+Math.min(16,u*u+v*v))}return g};
   const gs=[z.za&&slope(z.za,nw),z.zb&&slope(z.zb,nw),x.za&&slope(x.za,nd),x.zb&&slope(x.zb,nd)];
   let f=new Float32Array(nx*ny*nz).fill(-2);
-  for(let k=0;k<nd+2;k++)for(let y=0;y<hh;y++)for(let i=0;i<nw+2;i++){const X=i-1,Z=k-1;if(X<0||Z<0||X>=nw||Z>=nd)continue;const a=y*nw+X,b=y*nd+Z;let v=Math.min(sF.f[a],sL.f[b],2);if(v>-2){v=Math.min(v,(z.za[a]-Z-.5)*gs[0][a],(x.za[b]-X-.5)*gs[2][b]);if(z.zb)v=Math.min(v,(Z+.5-z.zb[a])*gs[1][a]);if(x.zb)v=Math.min(v,(X+.5-x.zb[b])*gs[3][b])}
+  for(let k=0;k<nd+2;k++)for(let y=0;y<hh;y++)for(let i=0;i<nw+2;i++){const X=i-1,Z=k-1;if(X<0||Z<0||X>=nw||Z>=nd)continue;const a=y*nw+X,b=y*nd+Z;const q=out(X,y),q2=q*1.5;let v=Math.min(sF.f[a]+Math.min(.5,q*.2),sL.f[b]+q2,2);if(v>-2){v=Math.min(v,(z.za[a]-Z-.5)*gs[0][a],(x.za[b]-X-.5)*gs[2][b]+q2);if(z.zb)v=Math.min(v,(Z+.5-z.zb[a])*gs[1][a]);if(x.zb)v=Math.min(v,(X+.5-x.zb[b])*gs[3][b]+q2)}
     f[X+P+nx*(P+hh-1-y+ny*(Z+P))]=Math.max(-2,v)}
   for(let k=0;k<o.blur;k++)for(const st of[1,nx,nx*ny]){const g=f.slice();for(let i=st;i<f.length-st;i++)f[i]=g[i]*.5+(g[i-st]+g[i+st])*.25}
   return{f,nx,ny,nz,P,w,h,d,s,hh,k:[z.k,x.k]}
@@ -279,30 +290,39 @@ function reduce(m,goal){
 
 // Pega las fotos: cada triángulo usa la vista que mejor lo mira
 function paint(m,g,V,flat,metres){
-  const{P,w,h,d,nx,ny,nz,f,hh}=g,nt=m.t.length/3,nv=m.v.length/3,views=[];
+  const{P,w,h,d,hh}=g,nt=m.t.length/3,nv=m.v.length/3,views=[];
   if(V.F)views.push({v:V.F,n:[0,0,1],uv:(x,y,z)=>[x,y],b:.1},{v:V.B||(V.B=fakeBack(V.F)),n:[0,0,-1],uv:(x,y,z)=>[1-x,y],b:.05});
   if(V.L)views.push({v:V.L,n:[1,0,0],uv:(x,y,z)=>[1-z,y],b:0},{v:V.R,n:[-1,0,0],uv:(x,y,z)=>[z,y],b:0});
   if(V.T)views.push({v:V.T,n:[0,1,0],uv:(x,y,z)=>[x,z],b:0});
   const fn=new Float32Array(nt*3),vn=new Float32Array(nv*3),lab=new Int8Array(nt),sc=[];
-  for(let i=0;i<nt;i++){const[a,b,c]=[m.t[i*3]*3,m.t[i*3+1]*3,m.t[i*3+2]*3],e=[0,1,2].map(k=>m.v[b+k]-m.v[a+k]),r=[0,1,2].map(k=>m.v[c+k]-m.v[a+k]),n=[e[1]*r[2]-e[2]*r[1],e[2]*r[0]-e[0]*r[2],e[0]*r[1]-e[1]*r[0]],l=Math.hypot(...n)||1;
-    for(let k=0;k<3;k++){fn[i*3+k]=n[k]/l;vn[a+k]+=n[k];vn[b+k]+=n[k];vn[c+k]+=n[k]}
-    const C=[0,1,2].map(k=>(m.v[a+k]+m.v[b+k]+m.v[c+k])/3);
-    const s=views.map(q=>{let o=q.n[0]*n[0]/l+q.n[1]*n[1]/l+q.n[2]*n[2]/l;if(q.n[1])return o>.72?2:-1;o+=q.b;if(o>.05){let hit=0;for(let k=2.5;k<nx+nz;k++){const x=C[0]+q.n[0]*k+fn[i*3]*1.2|0,y=C[1]+fn[i*3+1]*1.2|0,z=C[2]+q.n[2]*k+fn[i*3+2]*1.2|0;if(x<0||z<0||x>=nx||z>=nz)break;if(f[x+nx*(y+ny*z)]>.6&&++hit>1){o-=1.3;break}}}return o});
-    sc.push(s);lab[i]=s.indexOf(Math.max(...s))}
+  for(let i=0;i<nt;i++){const[a,b,c]=[m.t[i*3]*3,m.t[i*3+1]*3,m.t[i*3+2]*3],e=[0,1,2].map(k=>m.v[b+k]-m.v[a+k]),r=[0,1,2].map(k=>m.v[c+k]-m.v[a+k]),n=[e[1]*r[2]-e[2]*r[1],e[2]*r[0]-e[0]*r[2],e[0]*r[1]-e[1]*r[0]],l=Math.hypot(...n)||1;for(let k=0;k<3;k++){fn[i*3+k]=n[k]/l;vn[a+k]+=n[k];vn[b+k]+=n[k];vn[c+k]+=n[k]}}
   for(let i=0;i<nv;i++){const l=Math.hypot(vn[i*3],vn[i*3+1],vn[i*3+2])||1;for(let k=0;k<3;k++)vn[i*3+k]/=l}
+  const nrm=(i)=>[clamp((m.v[i*3]-P)/w,0,1),clamp(1-(m.v[i*3+1]-(P+hh-h))/h,0,1),clamp((m.v[i*3+2]-P)/d,0,1)],S=views[0].v.S,at3=(n,q)=>n[0]*q[0]*w-n[1]*q[1]*h+n[2]*q[2]*d; // profundidad hacia la cámara, en vóxeles
+  // Dibuja la malla desde cada cámara: posición, normal y profundidad de lo que se ve
+  const NP=Array.from({length:nv},(_,i)=>nrm(i));
+  for(const e of views){const D=e.D=new Float32Array(S*S).fill(-1e9),G=e.G=new Float32Array(S*S*6);
+    for(let i=0;i<nt;i++){if(fn[i*3]*e.n[0]+fn[i*3+1]*e.n[1]+fn[i*3+2]*e.n[2]<=0)continue;const id=[m.t[i*3],m.t[i*3+1],m.t[i*3+2]],p=id.map(k=>NP[k]),u=p.map(q=>e.uv(...q).map(t=>t*S)),z=p.map(q=>at3(e.n,q)),A=(u[1][0]-u[0][0])*(u[2][1]-u[0][1])-(u[2][0]-u[0][0])*(u[1][1]-u[0][1]);if(Math.abs(A)<1e-6)continue;
+      const x0=Math.max(0,Math.floor(Math.min(u[0][0],u[1][0],u[2][0])-.5)),x1=Math.min(S-1,Math.ceil(Math.max(u[0][0],u[1][0],u[2][0]))),y0=Math.max(0,Math.floor(Math.min(u[0][1],u[1][1],u[2][1])-.5)),y1=Math.min(S-1,Math.ceil(Math.max(u[0][1],u[1][1],u[2][1])));
+      for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const X=x+.5,Y=y+.5,b=((X-u[0][0])*(u[2][1]-u[0][1])-(u[2][0]-u[0][0])*(Y-u[0][1]))/A,c=((u[1][0]-u[0][0])*(Y-u[0][1])-(X-u[0][0])*(u[1][1]-u[0][1]))/A,a=1-b-c;if(a<-.001||b<-.001||c<-.001)continue;const q=z[0]*a+z[1]*b+z[2]*c,j=y*S+x;if(q<=D[j])continue;D[j]=q;for(let k=0;k<3;k++){G[j*6+k]=p[0][k]*a+p[1][k]*b+p[2][k]*c;G[j*6+3+k]=vn[id[0]*3+k]*a+vn[id[1]*3+k]*b+vn[id[2]*3+k]*c}}}}
+  const seen=(e,q)=>{const t=e.uv(q[0],q[1],q[2]),j=Math.min(S-1,t[1]*S|0)*S+Math.min(S-1,t[0]*S|0);return[clamp(1-(e.D[j]-at3(e.n,q)-1.2)/2.5,0,1),j]};
+  // Mezcla: cada punto toma color de todas las fotos que lo ven, según qué tan de frente lo miran
+  for(const e of views){const px=new Float32Array(S*S*4);for(let j=0;j<S*S;j++){if(e.D[j]<-1e8)continue;const q=[e.G[j*6],e.G[j*6+1],e.G[j*6+2]],a=e.G[j*6+3],b=e.G[j*6+4],c=e.G[j*6+5],l=Math.hypot(a,b,c)||1;let W=0,R=0,g=0,B=0;
+      for(const v of views){let nd=(a*v.n[0]+b*v.n[1]+c*v.n[2])/l;if(nd<.1)continue;const[vis,i]=seen(v,q);if(!vis)continue;let wt=nd-.1;wt*=wt;wt*=wt;wt*=vis*v.v.ok[i]*(v.n[2]>0?(q[1]<.24?3.5:1.8):1);if(v.n[1])wt*=3;W+=wt;const o=v.v.rgba;R+=o[i*4]*wt;g+=o[i*4+1]*wt;B+=o[i*4+2]*wt}
+      const o=e.v.rgba,f=1e-4;W+=f;px[j*4]=(R+o[j*4]*f)/W;px[j*4+1]=(g+o[j*4+1]*f)/W;px[j*4+2]=(B+o[j*4+2]*f)/W;px[j*4+3]=1}
+    e.px=fill(px,S)}
+  for(let i=0;i<nt;i++){const p=[0,1,2].map(k=>NP[m.t[i*3+k]]),C=[0,1,2].map(k=>(p[0][k]+p[1][k]+p[2][k])/3),s=views.map(e=>{const o=fn[i*3]*e.n[0]+fn[i*3+1]*e.n[1]+fn[i*3+2]*e.n[2];if(e.n[1])return o>.72?2:-1;return o+e.b-(o>.02?(1-(seen(e,C)[0]+p.reduce((t,q)=>t+seen(e,q)[0],0))/4)*1.1:0)});sc.push(s);lab[i]=s.indexOf(Math.max(...s))}
   const ed=new Map(),key=(a,b)=>a<b?a*nv+b:b*nv+a;for(let i=0;i<nt;i++)for(let e=0;e<3;e++){const k=key(m.t[i*3+e],m.t[i*3+(e+1)%3]);(ed.get(k)||ed.set(k,[]).get(k)).push(i)}
   for(let r=0;r<3;r++)for(let i=0;i<nt;i++){const c={};for(let e=0;e<3;e++)for(const j of ed.get(key(m.t[i*3+e],m.t[i*3+(e+1)%3])))if(j!=i)c[lab[j]]=(c[lab[j]]||0)+1;for(const k in c)if(c[k]>=2&&+k!=lab[i]&&sc[i][k]>.12)lab[i]=+k}
   // atlas
-  const S=views[0].v.S,cols=views.length>4?4:2,rows=2,at=mkCanvas(S*cols,S*rows),q=ctxOf(at);
-  views.forEach((e,i)=>{const im=q.createImageData(S,S);for(let k=0;k<S*S*4;k++)im.data[k]=k%4==3?255:e.v.rgba[k];q.putImageData(im,i%cols*S,(i/cols|0)*S);e.i=i});
+  const cols=views.length>4?4:2,rows=2,at=mkCanvas(S*cols,S*rows),q=ctxOf(at);
+  views.forEach((e,i)=>{const im=q.createImageData(S,S);for(let k=0;k<S*S*4;k++)im.data[k]=k%4==3?255:e.px[k];q.putImageData(im,i%cols*S,(i/cols|0)*S);e.i=i});
   if(views.length==2||views.length==5){const c=views.length;for(let i=c;i<cols*rows;i++)q.drawImage(at,0,0,S,S,i%cols*S,(i/cols|0)*S,S,S)}
   const k0=metres/h,pos=[],nor=[],uv=[],col=[],idx=[],mp=new Map();
-  const nrm=(i)=>[clamp((m.v[i*3]-P)/w,0,1),clamp(1-(m.v[i*3+1]-(P+hh-h))/h,0,1),clamp((m.v[i*3+2]-P)/d,0,1)];
   let lo=1e9;for(let i=1;i<m.v.length;i+=3)lo=Math.min(lo,m.v[i]);
   const put=i=>pos.push((m.v[i*3]-P-w/2)*k0,(m.v[i*3+1]-lo)*k0,(m.v[i*3+2]-P-d/2)*k0);
   const lin=c=>{c/=255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4};
   for(let i=0;i<nt;i++){const e=views[lab[i]],U=[0,1,2].map(k=>e.uv(...nrm(m.t[i*3+k])));
-    if(flat){const c=[0,0,0];let n=0;for(const[a,b,s]of[[1,1,1],[4,1,1],[1,4,1],[1,1,4],[2,2,1],[1,2,2],[2,1,2]]){const t=a+b+s,x=(U[0][0]*a+U[1][0]*b+U[2][0]*s)/t,y=(U[0][1]*a+U[1][1]*b+U[2][1]*s)/t,p=(Math.min(S-1,y*S|0)*S+Math.min(S-1,x*S|0))*4;for(let j=0;j<3;j++)c[j]+=e.v.rgba[p+j];n++}
+    if(flat){const c=[0,0,0];let n=0;for(const[a,b,s]of[[1,1,1],[4,1,1],[1,4,1],[1,1,4],[2,2,1],[1,2,2],[2,1,2]]){const t=a+b+s,x=(U[0][0]*a+U[1][0]*b+U[2][0]*s)/t,y=(U[0][1]*a+U[1][1]*b+U[2][1]*s)/t,p=(Math.min(S-1,y*S|0)*S+Math.min(S-1,x*S|0))*4;for(let j=0;j<3;j++)c[j]+=e.px[p+j];n++}
       for(let k=0;k<3;k++){idx.push(pos.length/3);put(m.t[i*3+k]);nor.push(fn[i*3],fn[i*3+1],fn[i*3+2]);col.push(lin(c[0]/n),lin(c[1]/n),lin(c[2]/n),1)}}
     else for(let k=0;k<3;k++){const vi=m.t[i*3+k],ky=vi*8+lab[i];let j=mp.get(ky);if(j===undefined){j=pos.length/3;mp.set(ky,j);put(vi);nor.push(vn[vi*3],vn[vi*3+1],vn[vi*3+2]);const a=1.5/S;uv.push((e.i%cols+clamp(U[k][0],a,1-a))/cols,((e.i/cols|0)+clamp(U[k][1],a,1-a))/rows)}idx.push(j)}}
   return{pos:new Float32Array(pos),nor:new Float32Array(nor),uv:flat?null:new Float32Array(uv),col:flat?new Float32Array(col):null,idx:new Uint32Array(idx),atlas:flat?null:at,tris:nt}
@@ -422,7 +442,7 @@ async function build(from){ // 0 vistas, 1 forma, 2 triángulos, 3 pintura
     if(from<1||!V){await wait('Recortando fotos…');if(me!=job)return;const S=+$('tex').value;V={};for(const k in src)V[k]=mkView(src[k].cv,src[k].m,src[k].box,S);
       V.ia=false;if(!sample&&$('ia').checked&&src.F&&(src.L||src.R)){const t=await IA.need(src,t=>{if(me==job)$('msg').textContent=t});if(me!=job){V=null;return}if(t){V.ia=true;for(const k in src)if(src[k].dep)V[k].dep=src[k].dep}}if(!V.L&&V.R)V.L=mirror(V.R);if(!V.R&&V.L)V.R=mirror(V.L);
       if(!V.F&&V.B){V.F=mirror(V.B)}dense=null}
-    if(from<2||!dense){dense=null;await wait('Dando forma…');if(me!=job)return;const o={res:+$('res').value,pow:powV(),thk:$('thk').value/100,limb:$('limb').checked,blur:$('smo').value>2?1:0,round:.55*(1-$('pow').value/100)};if(V.ia)o.res=Math.round(o.res*1.34);const g=V.ia?shapeDepth(V,o):shape(V,o);
+    if(from<2||!dense){dense=null;await wait('Dando forma…');if(me!=job)return;const o={res:+$('res').value,pow:powV(),thk:$('thk').value/100,limb:$('limb').checked&&kind=='pers',blur:$('smo').value>2?1:0,round:.55*(1-$('pow').value/100)};if(V.ia)o.res=Math.round(o.res*1.34);const g=V.ia?shapeDepth(V,o):shape(V,o);
       const d=surface(g);if(!d.t.length)throw 1;smooth(d,+$('smo').value);geo=g;dense=d}
     if(from<3||!build.low){await wait('Ajustando triángulos…');if(me!=job)return;build.low=reduce(dense,triN())}
     await wait('Pegando colores…');if(me!=job)return;
