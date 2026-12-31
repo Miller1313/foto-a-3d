@@ -10,7 +10,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Baloo 2",system-ui,sans-serif;overflow-x:clip}
 h1,h2{line-height:1.08;margin:0;font-weight:700}h1{font-size:32px}h2{font-size:25px}p{margin:0;max-width:62ch}
 button,select,input[type=text],input[type=number],.btn{font:inherit;min-height:44px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 14px}
-button,.btn{cursor:pointer;font-weight:600;text-align:center}
+[hidden]{display:none!important}button,.btn{cursor:pointer;font-weight:600;text-align:center}
 button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .go{background:var(--clay);border-color:var(--clay);color:#fff}button:disabled{opacity:.5}
 :focus-visible{outline:3px solid #2d7ff0;outline-offset:2px}
@@ -35,6 +35,7 @@ input[type=range]{width:100%;height:44px;accent-color:var(--clay);margin:0}input
 @media(min-width:900px){#top{grid-template-columns:3fr 2fr}#stage{height:640px}}
 </style>
 <main>
+<div id="upd" class="row" hidden style="background:#2a1510;color:#fff;padding:12px max(16px,4vw)"><span id="updT" style="flex:1 1 200px;font-weight:600" role="status"></span><button id="updB" class="go">Actualizar</button></div>
 <section id="top">
 <div id="stage"><canvas id="gl" aria-label="Modelo 3D. Arrastra para girarlo"></canvas><h1>Foto a 3D</h1><div id="info"></div>
 <div id="cams" class="row"><button data-a="0">Frente</button><button data-a="1.5708">Lado</button><button data-a="3.1416">Espalda</button><button id="wire" aria-pressed="false">Ver triángulos</button></div><div id="msg" role="status">Preparando el ejemplo…</div></div>
@@ -44,7 +45,7 @@ input[type=range]{width:100%;height:44px;accent-color:var(--clay);margin:0}input
 <div class="f"><span><label for="tri">Cantidad de triángulos</label><output id="triO"></output></span><input type="range" id="tri" min="0" max="100" value="56"></div>
 <div class="row" id="look"><button data-l="tex" aria-pressed="true">Con textura</button><button data-l="flat" aria-pressed="false">Low poly de colores</button></div>
 <div class="f"><span><label for="alto">Altura en el juego (metros)</label></span><input type="number" id="alto" min="0.01" step="0.1" value="1.2" inputmode="decimal"></div>
-<button class="go" id="save" disabled>Descargar .glb</button><p id="saveMsg" class="dim" role="status"></p>
+<button class="go" id="save" disabled>Descargar .glb</button><p id="saveMsg" class="dim" role="status"></p><button id="shareB" hidden>Compartir modelo</button>
 </div></div></section>
 
 <style>
@@ -80,7 +81,7 @@ input[type=range]{width:100%;height:44px;accent-color:var(--clay);margin:0}input
 <label class="row" style="flex-wrap:nowrap"><input type="checkbox" id="limb" checked> Brazos y piernas delgados de lado</label>
 <label class="row" style="flex-wrap:nowrap"><input type="checkbox" id="hole"> Abrir huecos entre patas cuando el fondo no es verde ni rosado</label>
 </div>
-<p class="dim">Todo se procesa en tu teléfono, también la IA, que se descarga una sola vez (unos 50 MB). Las fotos no se envían a ningún sitio. Los huecos que ninguna vista muestra, como el interior de una taza, quedan rellenos.</p></div></section>
+<p class="dim">Todo se procesa en tu teléfono, también la IA<span id="iaT">, que se descarga una sola vez (unos 50 MB)</span>. Las fotos no se envían a ningún sitio. Los huecos que ninguna vista muestra, como el interior de una taza, quedan rellenos.</p><div class="row" id="ver" hidden><span id="verT"></span><button id="verB">Buscar actualización</button></div></div></section>
 </main>
 
 <script>
@@ -368,17 +369,20 @@ const IA=(()=>{let ses=null,bad=false;
     const q=await fetch('ia/profundidad.onnx');if(!q.ok)throw Error('sin modelo');const T=35313034,u=new Uint8Array(T+1e6),rd=q.body.getReader();let n=0;for(;;){const{done,value}=await rd.read();if(done)break;u.set(value,n);n+=value.length;say(`Descargando la IA, solo la primera vez: ${Math.min(100,n/T*100|0)} %`)}
     say('Encendiendo la IA…');return ses=await ort.InferenceSession.create(u.slice(0,n),{executionProviders:['wasm']})}
   // Pone una o dos figuras por pasada y devuelve su mapa de profundidad
-  async function run(list,say){const N=518,s=await open(say),groups=[];for(const v of list){const g=groups[groups.length-1];if(g&&g.length<2&&g[0].box.w/g[0].box.h+v.box.w/v.box.h<.95)g.push(v);else groups.push([v])}
+  const wait={};window.__dep=(i,ok)=>wait[i]?.(ok);let ni=0;
+  const b64=u=>{let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
+  async function native(d,N){const u=new Uint8Array(N*N*3);for(let i=0;i<N*N;i++)for(let k=0;k<3;k++)u[i*3+k]=d[i*4+k];const id=++ni,ok=await new Promise(r=>{wait[id]=r;Nativo.depth(id,b64(u))});delete wait[id];if(!ok)throw Error('IA nativa');return new Float32Array(await(await fetch('/tmp/depth?'+id)).arrayBuffer())}
+  async function run(list,say){const N=518,s=window.Nativo?null:await open(say),groups=[];for(const v of list){const g=groups[groups.length-1];if(g&&g.length<2&&g[0].box.w/g[0].box.h+v.box.w/v.box.h<.95)g.push(v);else groups.push([v])}
     let gi=0;for(const g of groups){say(`Calculando profundidad: ${++gi} de ${groups.length}`);const c=mkCanvas(N,N),x=ctxOf(c);x.imageSmoothingQuality='high';x.fillStyle='#808080';x.fillRect(0,0,N,N);
       const cw=N/g.length,pos=g.map((v,i)=>{const b=v.box,z=Math.min(N*.9/b.h,cw*.92/b.w),W=b.w*z,H=b.h*z,X=cw*i+(cw-W)/2,Y=(N-H)/2,t=mkCanvas(b.w,b.h),q=ctxOf(t),cl=v.cv.clean||(v.cv.clean=despill(v.cv));q.drawImage(cl,-b.x,-b.y);const im=q.getImageData(0,0,b.w,b.h);for(let y=0;y<b.h;y++)for(let k=0;k<b.w;k++)if(!v.m[(y+b.y)*v.cv.width+k+b.x])im.data[(y*b.w+k)*4+3]=0;q.putImageData(im,0,0);x.drawImage(t,X,Y,W,H);return{X,Y,W,H}});
-      const d=x.getImageData(0,0,N,N).data,a=new Float32Array(3*N*N),M=[.485,.456,.406],S=[.229,.224,.225];for(let i=0;i<N*N;i++)for(let k=0;k<3;k++)a[k*N*N+i]=(d[i*4+k]/255-M[k])/S[k];
-      const o=await s.run({[s.inputNames[0]]:new ort.Tensor('float32',a,[1,3,N,N])}),D=o[s.outputNames[0]].data;
+      const d=x.getImageData(0,0,N,N).data;let D;if(!s)D=await native(d,N);else{const a=new Float32Array(3*N*N),M=[.485,.456,.406],S=[.229,.224,.225];for(let i=0;i<N*N;i++)for(let k=0;k<3;k++)a[k*N*N+i]=(d[i*4+k]/255-M[k])/S[k];
+      const o=await s.run({[s.inputNames[0]]:new ort.Tensor('float32',a,[1,3,N,N])}),t=o[s.outputNames[0]];D=t.data}
       g.forEach((v,i)=>{const p=pos[i],R=new Float32Array(DS*DS*4),b=v.box,ok=(u,w)=>{const X=b.x+(u*b.w|0),Y=b.y+(w*b.h|0);return u>=0&&w>=0&&u<1&&w<1&&v.m[Y*v.cv.width+X]};const ex=3/p.W,ey=3/p.H;
         for(let y=0;y<DS;y++)for(let k=0;k<DS;k++){const u=(k+.5)/DS,w=(y+.5)/DS;if(!(ok(u,w)&&ok(u-ex,w)&&ok(u+ex,w)&&ok(u,w-ey)&&ok(u,w+ey)))continue;const X=clamp(p.X+u*p.W-.5,0,N-2),Y=clamp(p.Y+w*p.H-.5,0,N-2),i0=X|0,j=Y|0,f=X-i0,h=Y-j,q=(y*DS+k)*4;R[q]=(D[j*N+i0]*(1-f)+D[j*N+i0+1]*f)*(1-h)+(D[(j+1)*N+i0]*(1-f)+D[(j+1)*N+i0+1]*f)*h;R[q+3]=1}
         fill(R,DS);v.dep=new Float32Array(DS*DS);for(let k=0;k<DS*DS;k++)v.dep[k]=R[k*4];v.depM=v.m})}}
-  return{async need(src,say){if(bad)return false;const l=['F','B','L','R'].filter(k=>src[k]&&!(src[k].dep&&src[k].depM==src[k].m)).map(k=>src[k]);try{if(l.length)await run(l,say);return true}catch(e){console.error(e);bad=true;return false}},get bad(){return bad}}
+  return{b64,async need(src,say){if(bad)return false;const l=['F','B','L','R'].filter(k=>src[k]&&!(src[k].dep&&src[k].depM==src[k].m)).map(k=>src[k]);try{if(l.length)await run(l,say);return true}catch(e){console.error(e);bad=true;return false}},get bad(){return bad}}
 })();
-if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol)&&!window.claude)navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{let t;try{t=sessionStorage.f3d;sessionStorage.f3d=1}catch(e){t=1}if(!self.crossOriginIsolated&&!t)location.reload()}).catch(()=>{});
+if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol)&&!window.claude&&!window.Nativo)navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{let t;try{t=sessionStorage.f3d;sessionStorage.f3d=1}catch(e){t=1}if(!self.crossOriginIsolated&&!t)location.reload()}).catch(()=>{});
 </script>
 <script>
 // ───────── INTERFAZ ─────────
@@ -435,13 +439,19 @@ $('bgs').onclick=e=>{const b=e.target.dataset.b;if(b){bg=b;press('bgs','b',b);pr
 $('what').oninput=prompt;
 $('tri').oninput=()=>later(2);for(const i of['pow','smo','thk','limb','res'])$(i).oninput=()=>later(1);$('tex').oninput=$('ia').oninput=()=>later(0);$('alto').oninput=()=>later(3);for(const i of['tol','hole'])$(i).oninput=()=>later(-1,400);
 $('cams').onclick=e=>{const b=e.target;if(b.id=='wire'){const v=b.getAttribute('aria-pressed')!='true';b.setAttribute('aria-pressed',v);view?.wire(v)}else if(b.dataset.a)view?.look(+b.dataset.a)};
-$('sheet').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;await wait('Separando vistas…');try{const n=fromSheet(toCv(await load(f),2000));sample=false;drawSlots();build(0)}catch(x){$('msg').textContent='No encontré figuras. Usa una imagen con fondo liso.'}};
+const sheet=async f=>{await wait('Separando vistas…');try{const n=fromSheet(toCv(await load(f),2000));sample=false;drawSlots();build(0)}catch(x){$('msg').textContent='No encontré figuras. Usa una imagen con fondo liso.'}};
+$('sheet').onchange=e=>{const f=e.target.files[0];if(f)sheet(f).finally(()=>e.target.value='')};
+if(window.Nativo){$('iaT').remove();$('ver').hidden=false;$('verT').textContent='Versión '+Nativo.version();$('verB').onclick=()=>{$('verT').textContent='Buscando…';Nativo.checkUpdate()};$('updB').onclick=()=>Nativo.update();$('shareB').onclick=()=>Nativo.share();
+  window.__upd=(n,t)=>{$('upd').hidden=false;$('updT').textContent=`Nueva versión ${n} disponible${t?': '+t:''}`;$('verT').textContent=`Versión ${Nativo.version()}. Hay una nueva arriba.`};window.__updMsg=t=>{$('updT').textContent=t;$('verT').textContent=t};
+  window.__shared=async()=>{const b=await(await fetch('/tmp/shared?'+Date.now())).blob();if(b.size)sheet(b)}}
+else if(/Android/.test(navigator.userAgent)&&!window.claude){$('upd').hidden=false;$('updT').textContent='También puedes instalarla como app, funciona sin internet.';$('updB').textContent='Descargar APK';$('updB').onclick=()=>location.href='https://github.com/Miller1313/foto-a-3d/releases/latest/download/FotoA3D.apk'}
 $('slots').onchange=async e=>{const k=e.target.dataset.k;if(e.target.type=='file'){const f=e.target.files[0];if(!f)return;await wait('Leyendo foto…');try{const cv=toCv(await load(f),1100),m=cutout(cv,...opt()),b=bbox(m,cv.width);if(!b)throw 1;if(sample){src={};sample=false}src[k]={cv,m,box:b};drawSlots();build(0)}catch(x){$('msg').textContent='No pude leer esa foto. Prueba con otra de fondo liso.'}}
   else if(k){const q=e.target.value,a=src[k],b=src[q];src[q]=a;if(b)src[k]=b;else delete src[k];drawSlots();build(0)}};
 $('slots').onclick=e=>{const k=e.target.dataset.x;if(k){delete src[k];sample=false;drawSlots();build(0)}};
 $('clear').onclick=()=>{src={};sample=false;drawSlots();build(0)};
 $('copy').onclick=async e=>{let ok=true;try{await navigator.clipboard.writeText($('prompt').textContent)}catch(x){const r=document.createRange();r.selectNodeContents($('prompt'));const s=getSelection();s.removeAllRanges();s.addRange(r);ok=document.execCommand&&document.execCommand('copy')}e.target.textContent=ok?'Copiado':'Texto seleccionado, cópialo';setTimeout(()=>$('copy').textContent='Copiar texto',2000)};
 $('save').onclick=async()=>{const M=$('saveMsg');M.textContent='Preparando archivo…';const b=await toGLB(out),name='modelo-'+out.tris+'.glb';
+  if(window.Nativo){const ok=Nativo.save(name,IA.b64(new Uint8Array(await b.arrayBuffer())));M.textContent=ok?`Guardado en Descargas, carpeta Foto a 3D: ${name}, ${Math.max(1,Math.round(b.size/1024))} KB`:'No se pudo guardar. Revisa el espacio del teléfono.';$('shareB').hidden=!ok;return}
   try{const d=window.claude?.use?await claude.use('downloads'):null;if(d)await d.save({filename:name.replace('.glb','.zip'),data:await toZip(name,b)});else if(window.claude)throw{code:'unavailable'};else{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click()}M.textContent=`Listo: ${name}, ${Math.max(1,Math.round(b.size/1024))} KB`+(d?'. Viene dentro de un .zip, ábrelo para sacarlo.':'')}
   catch(x){M.textContent=x?.code=='declined'?'Cancelaste la descarga.':'La app no deja guardar aquí. Abre esta página en Chrome y descarga desde allí.'}};
 

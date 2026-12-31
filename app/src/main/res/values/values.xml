@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Foto a 3D</string>
+    <color name="clay">#C9492A</color>
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@color/clay</item>
+        <item name="android:navigationBarColor">#1B1311</item>
+        <item name="android:windowBackground">@color/clay</item>
+    </style>
+</resources>

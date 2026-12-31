@@ -19,3 +19,6 @@ Abrir: https://miller1313.github.io/foto-a-3d/
 - `ia/profundidad.onnx`: modelo de profundidad Depth Anything V2 Small (licencia Apache 2.0), comprimido a 8 bits.
 - `ia/ort*`: ONNX Runtime Web 1.31.1 (licencia MIT), que ejecuta el modelo en el teléfono.
 - `sw.js`: guarda la IA en el teléfono y permite usar varios núcleos.
+- `app/`: app de Android. Usa la misma `index.html` y la misma IA. Cada cambio en `main` compila el APK y lo publica en Releases.
+
+APK: https://github.com/Miller1313/foto-a-3d/releases/latest/download/FotoA3D.apk
